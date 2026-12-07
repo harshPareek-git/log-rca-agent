@@ -1,140 +1,138 @@
-2026-12-07 21:18:50 INFO  [api] sim-0001 GET /cart 200 in 6ms
-2026-12-07 21:19:10 INFO  [checkout] sim-0002 Order placed order_id=9708 total=186.79
-2026-12-07 21:19:21 INFO  [api] sim-0002 GET /products?page=10 200 in 84ms
-2026-12-07 21:19:29 DEBUG [api] sim-0003 Auth token validated user_id=622
-2026-12-07 21:19:37 INFO  [checkout] sim-0004 Cart validated items=4
-2026-12-07 21:20:05 WARN  [payment] sim-0005 Card declined order_id=9117, asking user to retry
-2026-12-07 21:20:12 DEBUG [checkout] sim-0006 Applying discount code none
-2026-12-07 21:20:24 INFO  [checkout] sim-0007 Order placed order_id=5392 total=97.03
-2026-12-07 21:20:46 INFO  [checkout] sim-0007 Cart validated items=6
-2026-12-07 21:20:59 INFO  [db] sim-0008 Connection pool usage 2/20
-2026-12-07 21:21:16 DEBUG [checkout] sim-0008 Applying discount code none
-2026-12-07 21:21:24 INFO  [api] sim-0008 GET /products?page=20 200 in 104ms
-2026-12-07 21:21:30 INFO  [api] sim-0009 GET /products?page=18 200 in 9ms
-2026-12-07 21:21:38 WARN  [payment] sim-0010 Card declined order_id=6134, asking user to retry
-2026-12-07 21:22:02 INFO  [db] sim-0011 Connection pool usage 3/20
-2026-12-07 21:22:15 INFO  [api] sim-0012 POST /checkout 200 in 78ms
-2026-12-07 21:22:19 INFO  [api] sim-0012 GET /cart 200 in 14ms
-2026-12-07 21:22:38 INFO  [api] sim-0013 GET /products?page=18 200 in 48ms
-2026-12-07 21:23:00 INFO  [api] sim-0013 GET /products?page=20 200 in 14ms
-2026-12-07 21:23:09 DEBUG [checkout] sim-0014 Applying discount code none
-2026-12-07 21:23:25 INFO  [checkout] sim-0015 Order placed order_id=7577 total=72.26
-2026-12-07 21:23:38 INFO  [checkout] sim-0016 Order placed order_id=7014 total=277.12
-2026-12-07 21:23:39 DEBUG [db] sim-0017 Query ok on orders in 10ms
-2026-12-07 21:24:02 INFO  [checkout] sim-0018 Cart validated items=3
-2026-12-07 21:24:25 WARN  [payment] sim-0018 Card declined order_id=2484, asking user to retry
-2026-12-07 21:24:43 INFO  [api] sim-0019 GET /cart 200 in 77ms
-2026-12-07 21:25:06 INFO  [checkout] sim-0020 Cart validated items=1
-2026-12-07 21:25:10 INFO  [api] sim-0020 GET /cart 200 in 48ms
-2026-12-07 21:25:18 DEBUG [checkout] sim-0021 Applying discount code none
-2026-12-07 21:25:31 DEBUG [api] sim-0022 Auth token validated user_id=527
-2026-12-07 21:25:38 INFO  [db] sim-0022 Connection pool usage 10/20
-2026-12-07 21:25:41 DEBUG [api] sim-0022 Auth token validated user_id=636
-2026-12-07 21:26:00 DEBUG [checkout] sim-0023 Applying discount code none
-2026-12-07 21:26:03 INFO  [db] sim-0024 Connection pool usage 8/20
-2026-12-07 21:26:11 INFO  [checkout] sim-0025 Order placed order_id=3137 total=129.99
-2026-12-07 21:26:31 DEBUG [checkout] sim-0026 Applying discount code none
-2026-12-07 21:26:58 DEBUG [db] sim-0027 Query ok on orders in 18ms
-2026-12-07 21:27:10 DEBUG [api] sim-0028 Auth token validated user_id=409
-2026-12-07 21:27:27 INFO  [api] sim-0029 POST /checkout 200 in 17ms
-2026-12-07 21:27:49 INFO  [api] sim-0029 GET /cart 200 in 100ms
-2026-12-07 21:27:58 WARN  [payment] sim-0030 Card declined order_id=6158, asking user to retry
-2026-12-07 21:28:13 INFO  [payment] sim-0031 Card charged order_id=8524 amount=177.52
-2026-12-07 21:28:36 DEBUG [checkout] sim-0032 Applying discount code none
-2026-12-07 21:28:52 WARN  [payment] sim-0033 Card declined order_id=6602, asking user to retry
-2026-12-07 21:28:58 DEBUG [db] sim-0034 Query ok on orders in 112ms
-2026-12-07 21:29:11 WARN  [payment] sim-0035 Card declined order_id=4258, asking user to retry
-2026-12-07 21:29:24 INFO  [checkout] sim-0036 Cart validated items=1
-2026-12-07 21:29:43 INFO  [api] sim-0037 GET /cart 200 in 119ms
-2026-12-07 21:30:04 INFO  [api] sim-0038 GET /products?page=18 200 in 32ms
-2026-12-07 21:30:30 INFO  [db] sim-0039 Connection pool usage 3/20
-2026-12-07 21:30:47 INFO  [payment] sim-0040 Card charged order_id=3489 amount=221.26
-2026-12-07 21:30:54 INFO  [db] sim-0040 Connection pool usage 9/20
-2026-12-07 21:30:59 INFO  [api] sim-0041 GET /cart 200 in 17ms
-2026-12-07 21:31:08 DEBUG [api] sim-0042 Auth token validated user_id=803
-2026-12-07 21:31:31 INFO  [api] sim-0043 GET /cart 200 in 25ms
-2026-12-07 21:31:59 DEBUG [db] sim-0044 Query ok on orders in 14ms
-2026-12-07 21:32:11 INFO  [api] sim-0045 POST /checkout 200 in 99ms
-2026-12-07 21:32:16 INFO  [checkout] sim-0046 Order placed order_id=3569 total=89.96
-2026-12-07 21:32:31 WARN  [payment] sim-0047 Card declined order_id=1243, asking user to retry
-2026-12-07 21:32:53 INFO  [db] sim-0048 Connection pool usage 6/20
-2026-12-07 21:33:12 INFO  [db] sim-0049 Connection pool usage 8/20
-2026-12-07 21:33:28 INFO  [payment] sim-0050 Card charged order_id=9341 amount=251.20
-2026-12-07 21:33:35 INFO  [payment] sim-0050 Card charged order_id=9972 amount=90.79
-2026-12-07 21:33:38 INFO  [payment] sim-0051 Card charged order_id=9881 amount=225.77
-2026-12-07 21:33:49 DEBUG [db] sim-0052 Query ok on orders in 63ms
-2026-12-07 21:33:59 DEBUG [checkout] sim-0053 Applying discount code none
-2026-12-07 21:34:20 INFO  [db] sim-0054 Connection pool usage 4/20
-2026-12-07 21:34:44 INFO  [db] sim-0054 Connection pool usage 3/20
-2026-12-07 21:35:07 DEBUG [db] sim-0055 Query ok on orders in 65ms
-2026-12-07 21:35:35 INFO  [api] sim-0056 GET /products?page=16 200 in 16ms
-2026-12-07 21:35:45 INFO  [db] sim-0056 Connection pool usage 10/20
-2026-12-07 21:35:55 INFO  [db] sim-0057 Connection pool usage 7/20
-2026-12-07 21:36:24 DEBUG [checkout] sim-0058 Applying discount code none
-2026-12-07 21:36:33 INFO  [api] sim-0059 GET /cart 200 in 47ms
-2026-12-07 21:36:49 INFO  [api] sim-0059 GET /cart 200 in 109ms
-2026-12-07 21:36:55 INFO  [payment] sim-0060 Card charged order_id=7516 amount=218.38
-2026-12-07 21:36:58 WARN  [payment] sim-0060 Card declined order_id=2342, asking user to retry
-2026-12-07 21:37:26 DEBUG [api] sim-0061 Auth token validated user_id=477
-2026-12-07 21:37:36 INFO  [api] sim-0062 GET /cart 200 in 48ms
-2026-12-07 21:37:41 INFO  [payment] sim-0063 Card charged order_id=3593 amount=247.55
-2026-12-07 21:37:58 DEBUG [api] sim-0063 Auth token validated user_id=225
-2026-12-07 21:38:23 DEBUG [db] sim-0064 Query ok on orders in 31ms
-2026-12-07 21:38:42 INFO  [api] sim-0065 GET /products?page=20 200 in 115ms
-2026-12-07 21:39:06 INFO  [checkout] sim-0065 Cart validated items=5
-2026-12-07 21:39:33 INFO  [api] sim-0066 GET /cart 200 in 89ms
-2026-12-07 21:39:39 INFO  [checkout] sim-0067 Order placed order_id=1890 total=65.54
-2026-12-07 21:40:07 WARN  [payment] sim-0068 Card declined order_id=5949, asking user to retry
-2026-12-07 21:40:17 DEBUG [api] sim-0068 Auth token validated user_id=476
-2026-12-07 21:40:20 WARN  [payment] sim-0069 Card declined order_id=2667, asking user to retry
-2026-12-07 21:40:32 DEBUG [db] sim-0069 Query ok on orders in 105ms
-2026-12-07 21:40:44 INFO  [checkout] sim-0070 Cart validated items=5
-2026-12-07 21:41:02 INFO  [api] sim-0071 GET /cart 200 in 78ms
-2026-12-07 21:41:18 INFO  [api] sim-0072 GET /cart 200 in 40ms
-2026-12-07 21:41:39 INFO  [checkout] sim-0073 Cart validated items=1
-2026-12-07 21:41:49 INFO  [db] sim-0074 Connection pool usage 9/20
-2026-12-07 21:42:17 INFO  [db] sim-0075 Connection pool usage 2/20
-2026-12-07 21:42:28 INFO  [api] sim-0076 GET /products?page=6 200 in 18ms
-2026-12-07 21:42:30 INFO  [checkout] sim-0077 Order placed order_id=3016 total=129.42
-2026-12-07 21:42:40 DEBUG [api] sim-0078 Auth token validated user_id=272
-2026-12-07 21:42:46 DEBUG [db] sim-0079 Query ok on orders in 100ms
-2026-12-07 21:43:10 INFO  [api] sim-0080 GET /cart 200 in 63ms
-2026-12-07 21:43:35 DEBUG [db] sim-0081 Query ok on orders in 120ms
-2026-12-07 21:43:51 DEBUG [checkout] sim-0082 Applying discount code none
-2026-12-07 21:44:09 INFO  [api] sim-0083 GET /cart 200 in 14ms
-2026-12-07 21:44:32 DEBUG [db] sim-0084 Query ok on orders in 94ms
-2026-12-07 21:44:33 DEBUG [db] sim-0085 Query ok on orders in 9ms
-2026-12-07 21:44:43 INFO  [payment] sim-0086 Card charged order_id=6273 amount=217.00
-2026-12-07 21:45:06 INFO  [db] sim-0087 Connection pool usage 5/20
-2026-12-07 21:45:08 INFO  [api] sim-0087 GET /products?page=2 200 in 47ms
-2026-12-07 21:45:25 INFO  [checkout] sim-0088 Cart validated items=6
-2026-12-07 21:45:37 INFO  [api] sim-0089 GET /cart 200 in 9ms
-2026-12-07 21:46:01 INFO  [checkout] sim-0090 Cart validated items=4
-2026-12-07 21:46:19 DEBUG [db] sim-0091 Query ok on orders in 69ms
-2026-12-07 21:46:27 DEBUG [checkout] sim-0092 Applying discount code none
-2026-12-07 21:46:43 INFO  [checkout] sim-0093 Order placed order_id=5808 total=102.54
-2026-12-07 21:46:54 INFO  [checkout] sim-0094 Order placed order_id=2913 total=92.54
-2026-12-07 21:47:14 INFO  [api] sim-0095 POST /checkout 200 in 27ms
-2026-12-07 21:47:25 INFO  [api] sim-0095 GET /products?page=7 200 in 67ms
-2026-12-07 21:47:52 DEBUG [api] sim-0096 Auth token validated user_id=557
-2026-12-07 21:48:20 INFO  [checkout] sim-0097 Order placed order_id=9281 total=237.92
-2026-12-07 21:48:22 INFO  [api] sim-0098 GET /products?page=19 200 in 65ms
-2026-12-07 21:48:25 INFO  [checkout] sim-0099 Cart validated items=4
-2026-12-07 21:48:28 WARN  [payment] sim-0100 Card declined order_id=5336, asking user to retry
-2026-12-07 21:48:50 DEBUG [checkout] sim-0101 Applying discount code none
-2026-12-07 21:48:55 INFO  [db] sim-0101 Connection pool usage 6/20
-2026-12-07 21:49:20 INFO  [api] sim-0102 POST /checkout 200 in 19ms
-2026-12-07 21:49:31 INFO  [db] sim-0103 Connection pool usage 10/20
-2026-12-07 21:49:34 INFO  [api] sim-0103 GET /products?page=10 200 in 89ms
-2026-12-07 21:50:00 INFO  [db] sim-0103 Connection pool usage 11/20
-2026-12-07 21:50:19 DEBUG [checkout] sim-0104 Applying discount code none
-2026-12-07 21:50:38 DEBUG [api] sim-0105 Auth token validated user_id=247
-2026-12-07 21:50:51 INFO  [api] sim-0106 GET /cart 200 in 15ms
-2026-12-07 21:50:55 ERROR [api] sim-0106 POST /checkout 504 in 4159ms
-2026-12-07 21:51:02 INFO  [api] sim-0107 GET /cart 200 in 114ms
-2026-12-07 21:51:11 INFO  [db] sim-0108 Connection pool usage 8/20
-2026-12-07 21:51:16 ERROR [payment] sim-0109 Charge failed order_id=3512: database timeout
-2026-12-07 21:51:18 ERROR [payment] sim-0109 Charge failed order_id=1434: database timeout
+2026-12-07 14:00:00 INFO  [api] sim-0001 GET /cart 200 in 99ms
+2026-12-07 14:00:03 INFO  [api] sim-0002 GET /cart 200 in 16ms
+2026-12-07 14:00:16 INFO  [checkout] sim-0003 Order placed order_id=7924 total=287.38
+2026-12-07 14:00:26 INFO  [api] sim-0004 GET /products?page=20 200 in 50ms
+2026-12-07 14:00:38 INFO  [db] sim-0005 Connection pool usage 12/20
+2026-12-07 14:01:03 DEBUG [checkout] sim-0005 Applying discount code none
+2026-12-07 14:01:23 INFO  [db] sim-0006 Connection pool usage 6/20
+2026-12-07 14:01:43 INFO  [api] sim-0006 GET /cart 200 in 34ms
+2026-12-07 14:02:02 INFO  [db] sim-0007 Connection pool usage 10/20
+2026-12-07 14:02:15 INFO  [checkout] sim-0008 Cart validated items=1
+2026-12-07 14:02:35 DEBUG [checkout] sim-0009 Applying discount code none
+2026-12-07 14:03:01 INFO  [db] sim-0009 Connection pool usage 2/20
+2026-12-07 14:03:16 INFO  [api] sim-0010 GET /products?page=17 200 in 116ms
+2026-12-07 14:03:43 DEBUG [db] sim-0010 Query ok on orders in 46ms
+2026-12-07 14:04:10 INFO  [payment] sim-0011 Card charged order_id=3060 amount=53.71
+2026-12-07 14:04:26 DEBUG [api] sim-0012 Auth token validated user_id=508
+2026-12-07 14:04:29 WARN  [payment] sim-0013 Card declined order_id=2163, asking user to retry
+2026-12-07 14:04:31 WARN  [payment] sim-0014 Card declined order_id=9834, asking user to retry
+2026-12-07 14:04:45 INFO  [api] sim-0015 GET /products?page=12 200 in 17ms
+2026-12-07 14:04:49 INFO  [checkout] sim-0016 Cart validated items=5
+2026-12-07 14:05:03 INFO  [api] sim-0016 GET /products?page=4 200 in 61ms
+2026-12-07 14:05:17 INFO  [api] sim-0016 GET /cart 200 in 26ms
+2026-12-07 14:05:46 INFO  [payment] sim-0017 Card charged order_id=1958 amount=97.51
+2026-12-07 14:05:49 WARN  [payment] sim-0018 Card declined order_id=4044, asking user to retry
+2026-12-07 14:06:01 DEBUG [db] sim-0018 Query ok on orders in 36ms
+2026-12-07 14:06:28 INFO  [checkout] sim-0019 Cart validated items=4
+2026-12-07 14:06:57 INFO  [api] sim-0019 GET /products?page=17 200 in 73ms
+2026-12-07 14:07:10 INFO  [checkout] sim-0020 Order placed order_id=5905 total=39.05
+2026-12-07 14:07:14 INFO  [checkout] sim-0021 Order placed order_id=6617 total=154.10
+2026-12-07 14:07:22 INFO  [api] sim-0021 GET /cart 200 in 16ms
+2026-12-07 14:07:36 WARN  [payment] sim-0021 Card declined order_id=3442, asking user to retry
+2026-12-07 14:07:49 INFO  [checkout] sim-0022 Cart validated items=6
+2026-12-07 14:08:01 INFO  [api] sim-0023 POST /checkout 200 in 35ms
+2026-12-07 14:08:25 INFO  [api] sim-0024 GET /products?page=16 200 in 53ms
+2026-12-07 14:08:44 INFO  [checkout] sim-0025 Order placed order_id=9346 total=282.07
+2026-12-07 14:08:49 INFO  [api] sim-0025 POST /checkout 200 in 79ms
+2026-12-07 14:08:53 DEBUG [api] sim-0025 Auth token validated user_id=101
+2026-12-07 14:08:59 INFO  [db] sim-0026 Connection pool usage 6/20
+2026-12-07 14:09:20 DEBUG [api] sim-0027 Auth token validated user_id=730
+2026-12-07 14:09:33 INFO  [db] sim-0028 Connection pool usage 9/20
+2026-12-07 14:09:42 DEBUG [db] sim-0029 Query ok on orders in 47ms
+2026-12-07 14:10:10 INFO  [api] sim-0030 GET /products?page=19 200 in 63ms
+2026-12-07 14:10:12 INFO  [api] sim-0030 GET /products?page=8 200 in 104ms
+2026-12-07 14:10:16 INFO  [payment] sim-0031 Card charged order_id=6198 amount=130.89
+2026-12-07 14:10:42 INFO  [api] sim-0032 POST /checkout 200 in 100ms
+2026-12-07 14:10:51 INFO  [checkout] sim-0033 Order placed order_id=9849 total=118.00
+2026-12-07 14:10:56 DEBUG [checkout] sim-0034 Applying discount code none
+2026-12-07 14:11:14 DEBUG [db] sim-0035 Query ok on orders in 53ms
+2026-12-07 14:11:37 INFO  [payment] sim-0035 Card charged order_id=1475 amount=240.45
+2026-12-07 14:11:58 INFO  [api] sim-0035 POST /checkout 200 in 84ms
+2026-12-07 14:12:04 INFO  [checkout] sim-0036 Cart validated items=3
+2026-12-07 14:12:26 INFO  [checkout] sim-0037 Cart validated items=2
+2026-12-07 14:12:31 DEBUG [db] sim-0038 Query ok on orders in 32ms
+2026-12-07 14:12:54 INFO  [checkout] sim-0039 Order placed order_id=7149 total=208.73
+2026-12-07 14:13:12 INFO  [checkout] sim-0040 Order placed order_id=1672 total=114.32
+2026-12-07 14:13:27 DEBUG [checkout] sim-0041 Applying discount code none
+2026-12-07 14:13:49 INFO  [checkout] sim-0041 Order placed order_id=8136 total=256.26
+2026-12-07 14:14:13 INFO  [payment] sim-0042 Card charged order_id=7209 amount=58.64
+2026-12-07 14:14:20 INFO  [checkout] sim-0042 Cart validated items=5
+2026-12-07 14:14:35 INFO  [payment] sim-0042 Card charged order_id=1282 amount=209.08
+2026-12-07 14:14:44 INFO  [payment] sim-0043 Card charged order_id=6419 amount=79.16
+2026-12-07 14:14:49 INFO  [api] sim-0044 GET /products?page=6 200 in 100ms
+2026-12-07 14:15:11 INFO  [api] sim-0045 GET /products?page=10 200 in 111ms
+2026-12-07 14:15:20 WARN  [payment] sim-0045 Card declined order_id=1200, asking user to retry
+2026-12-07 14:15:26 INFO  [payment] sim-0046 Card charged order_id=2213 amount=49.76
+2026-12-07 14:15:50 INFO  [api] sim-0046 GET /products?page=18 200 in 36ms
+2026-12-07 14:16:01 INFO  [checkout] sim-0046 Order placed order_id=1986 total=67.25
+2026-12-07 14:16:21 INFO  [api] sim-0047 POST /checkout 200 in 75ms
+2026-12-07 14:16:30 INFO  [payment] sim-0048 Card charged order_id=4241 amount=196.05
+2026-12-07 14:16:56 INFO  [api] sim-0048 GET /products?page=10 200 in 12ms
+2026-12-07 14:17:09 WARN  [payment] sim-0049 Card declined order_id=1653, asking user to retry
+2026-12-07 14:17:16 DEBUG [db] sim-0050 Query ok on orders in 80ms
+2026-12-07 14:17:25 DEBUG [checkout] sim-0050 Applying discount code none
+2026-12-07 14:17:30 INFO  [payment] sim-0051 Card charged order_id=8451 amount=39.20
+2026-12-07 14:17:53 INFO  [api] sim-0051 GET /cart 200 in 89ms
+2026-12-07 14:18:11 DEBUG [api] sim-0051 Auth token validated user_id=394
+2026-12-07 14:18:29 INFO  [api] sim-0052 POST /checkout 200 in 44ms
+2026-12-07 14:18:49 INFO  [checkout] sim-0053 Order placed order_id=8905 total=47.67
+2026-12-07 14:18:55 INFO  [api] sim-0054 POST /checkout 200 in 115ms
+2026-12-07 14:19:04 INFO  [db] sim-0055 Connection pool usage 7/20
+2026-12-07 14:19:31 DEBUG [api] sim-0055 Auth token validated user_id=976
+2026-12-07 14:19:55 INFO  [db] sim-0056 Connection pool usage 11/20
+2026-12-07 14:20:08 INFO  [payment] sim-0057 Card charged order_id=3529 amount=188.86
+2026-12-07 14:20:21 INFO  [checkout] sim-0058 Cart validated items=5
+2026-12-07 14:20:41 DEBUG [api] sim-0059 Auth token validated user_id=200
+2026-12-07 14:20:43 INFO  [checkout] sim-0059 Order placed order_id=5000 total=238.79
+2026-12-07 14:20:49 DEBUG [checkout] sim-0060 Applying discount code none
+2026-12-07 14:21:08 INFO  [payment] sim-0060 Card charged order_id=2210 amount=193.49
+2026-12-07 14:21:21 INFO  [checkout] sim-0061 Order placed order_id=4886 total=92.28
+2026-12-07 14:21:42 INFO  [db] sim-0062 Connection pool usage 9/20
+2026-12-07 14:21:53 DEBUG [db] sim-0063 Query ok on orders in 37ms
+2026-12-07 14:21:57 INFO  [checkout] sim-0063 Cart validated items=5
+2026-12-07 14:22:22 INFO  [payment] sim-0064 Card charged order_id=2886 amount=258.74
+2026-12-07 14:22:43 WARN  [payment] sim-0064 Card declined order_id=5332, asking user to retry
+2026-12-07 14:23:03 INFO  [db] sim-0065 Connection pool usage 10/20
+2026-12-07 14:23:06 INFO  [checkout] sim-0065 Order placed order_id=1742 total=33.67
+2026-12-07 14:23:31 INFO  [payment] sim-0066 Card charged order_id=3531 amount=186.62
+2026-12-07 14:23:59 INFO  [checkout] sim-0067 Cart validated items=1
+2026-12-07 14:24:18 INFO  [checkout] sim-0068 Order placed order_id=4475 total=19.92
+2026-12-07 14:24:28 DEBUG [db] sim-0068 Query ok on orders in 31ms
+2026-12-07 14:24:53 INFO  [api] sim-0069 POST /checkout 200 in 74ms
+2026-12-07 14:24:55 INFO  [api] sim-0070 POST /checkout 200 in 99ms
+2026-12-07 14:25:08 DEBUG [db] sim-0071 Query ok on orders in 10ms
+2026-12-07 14:25:23 INFO  [api] sim-0071 GET /products?page=11 200 in 120ms
+2026-12-07 14:25:39 DEBUG [db] sim-0072 Query ok on orders in 72ms
+2026-12-07 14:25:56 DEBUG [checkout] sim-0072 Applying discount code none
+2026-12-07 14:26:06 INFO  [api] sim-0073 POST /checkout 200 in 92ms
+2026-12-07 14:26:29 DEBUG [db] sim-0074 Query ok on orders in 76ms
+2026-12-07 14:26:50 DEBUG [db] sim-0074 Query ok on orders in 44ms
+2026-12-07 14:26:54 INFO  [checkout] sim-0074 Cart validated items=5
+2026-12-07 14:26:56 INFO  [checkout] sim-0074 Order placed order_id=6062 total=261.61
+2026-12-07 14:27:13 INFO  [api] sim-0075 POST /checkout 200 in 99ms
+2026-12-07 14:27:24 DEBUG [db] sim-0075 Query ok on orders in 81ms
+2026-12-07 14:27:44 INFO  [payment] sim-0076 Card charged order_id=9394 amount=88.56
+2026-12-07 14:28:04 INFO  [db] sim-0077 Connection pool usage 5/20
+2026-12-07 14:28:26 INFO  [api] sim-0078 GET /products?page=14 200 in 5ms
+2026-12-07 14:28:51 INFO  [api] sim-0078 GET /products?page=14 200 in 55ms
+2026-12-07 14:29:12 INFO  [api] sim-0079 GET /products?page=11 200 in 56ms
+2026-12-07 14:29:19 WARN  [payment] sim-0080 Card declined order_id=6562, asking user to retry
+2026-12-07 14:29:24 INFO  [checkout] sim-0081 Cart validated items=3
+2026-12-07 14:29:46 INFO  [db] sim-0082 Connection pool usage 11/20
+2026-12-07 14:29:56 INFO  [checkout] sim-0082 Cart validated items=6
+2026-12-07 14:30:11 INFO  [payment] sim-0083 Card charged order_id=5703 amount=180.25
+2026-12-07 14:30:23 INFO  [api] sim-0084 GET /cart 200 in 62ms
+2026-12-07 14:30:49 INFO  [api] sim-0085 GET /products?page=2 200 in 69ms
+2026-12-07 14:31:00 DEBUG [checkout] sim-0086 Applying discount code none
+2026-12-07 14:31:09 INFO  [db] sim-0086 Connection pool usage 6/20
+2026-12-07 14:31:14 INFO  [api] sim-0086 GET /products?page=13 200 in 44ms
+2026-12-07 14:31:41 INFO  [db] sim-0087 Connection pool usage 4/20
+2026-12-07 14:31:55 INFO  [api] sim-0088 POST /checkout 200 in 24ms
+2026-12-07 14:32:06 ERROR [payment] sim-0088 Charge failed order_id=3712: database timeout
+2026-12-07 14:32:27 INFO  [payment] sim-0088 Card charged order_id=8684 amount=295.41
+2026-12-07 14:32:41 WARN  [checkout] sim-0089 Retrying payment order_id=3267 (attempt 2/3)
+2026-12-07 14:32:57 INFO  [api] sim-0090 GET /products?page=6 200 in 41ms
+2026-12-07 14:33:04 ERROR [payment] sim-0091 Charge failed order_id=9224: database timeout
 Traceback (most recent call last):
   File "/app/checkout/handlers.py", line 52, in place_order
     receipt = payment.charge_card(order)
@@ -143,66 +141,68 @@ Traceback (most recent call last):
   File "/app/db/client.py", line 41, in execute
     raise TimeoutError("query on orders exceeded 5000ms")
 TimeoutError: query on orders exceeded 5000ms
-2026-12-07 21:51:39 INFO  [api] sim-0110 GET /cart 200 in 86ms
-2026-12-07 21:51:59 WARN  [checkout] sim-0110 Retrying payment order_id=8849 (attempt 1/3)
-2026-12-07 21:52:19 WARN  [checkout] sim-0110 Retrying payment order_id=5307 (attempt 2/3)
-2026-12-07 21:52:23 WARN  [db] sim-0111 Connection pool exhausted 18/20
-2026-12-07 21:52:44 WARN  [db] sim-0112 Connection pool exhausted 18/20
-2026-12-07 21:52:47 WARN  [checkout] sim-0113 Retrying payment order_id=3897 (attempt 2/3)
-2026-12-07 21:53:03 INFO  [api] sim-0114 GET /products?page=5 200 in 101ms
-2026-12-07 21:53:18 DEBUG [db] sim-0115 Query ok on orders in 57ms
-2026-12-07 21:53:32 WARN  [checkout] sim-0116 Retrying payment order_id=1799 (attempt 2/3)
-2026-12-07 21:53:45 INFO  [api] sim-0116 GET /cart 200 in 15ms
-2026-12-07 21:53:57 INFO  [db] sim-0117 Connection pool usage 9/20
-2026-12-07 21:54:22 WARN  [payment] sim-0118 Card declined order_id=5971, asking user to retry
-2026-12-07 21:54:47 WARN  [db] sim-0119 Connection pool exhausted 18/20
-2026-12-07 21:55:02 WARN  [payment] sim-0120 Card declined order_id=2573, asking user to retry
-2026-12-07 21:55:04 INFO  [api] sim-0121 POST /checkout 200 in 77ms
-2026-12-07 21:55:28 ERROR [db] sim-0122 Query timed out after 5000ms on orders
-2026-12-07 21:55:31 WARN  [db] sim-0123 Slow query on orders in 2700ms
-2026-12-07 21:55:50 INFO  [payment] sim-0123 Card charged order_id=1744 amount=161.11
-2026-12-07 21:55:57 WARN  [db] sim-0124 Slow query on orders in 3212ms
-2026-12-07 21:56:19 ERROR [payment] sim-0125 Charge failed order_id=2856: database timeout
-2026-12-07 21:56:38 WARN  [db] sim-0126 Slow query on orders in 3627ms
-2026-12-07 21:56:49 INFO  [api] sim-0127 POST /checkout 200 in 67ms
-2026-12-07 21:57:13 ERROR [api] sim-0128 POST /checkout 504 in 4190ms
-2026-12-07 21:57:34 ERROR [db] sim-0129 Query timed out after 5000ms on orders
-2026-12-07 21:57:38 ERROR [payment] sim-0130 Charge failed order_id=8027: database timeout
-2026-12-07 21:57:41 WARN  [db] sim-0131 Slow query on orders in 4506ms
-2026-12-07 21:58:06 ERROR [payment] sim-0131 Charge failed order_id=9293: database timeout
-2026-12-07 21:58:11 INFO  [payment] sim-0132 Card charged order_id=8537 amount=295.70
-2026-12-07 21:58:23 INFO  [checkout] sim-0133 Order placed order_id=6660 total=32.84
-2026-12-07 21:58:26 WARN  [db] sim-0133 Connection pool exhausted 18/20
-2026-12-07 21:58:36 WARN  [db] sim-0134 Slow query on orders in 4953ms
-2026-12-07 21:58:41 WARN  [db] sim-0135 Slow query on orders in 3912ms
-2026-12-07 21:58:56 INFO  [checkout] sim-0135 Order placed order_id=9598 total=198.18
-2026-12-07 21:59:16 WARN  [checkout] sim-0135 Retrying payment order_id=2475 (attempt 3/3)
-2026-12-07 21:59:25 WARN  [checkout] sim-0136 Retrying payment order_id=5689 (attempt 2/3)
-2026-12-07 21:59:45 INFO  [db] sim-0137 Connection pool usage 9/20
-2026-12-07 21:59:51 ERROR [db] sim-0138 Query timed out after 5000ms on orders
-2026-12-07 22:00:10 INFO  [api] sim-0139 GET /products?page=1 200 in 72ms
-2026-12-07 22:00:36 WARN  [checkout] sim-0140 Retrying payment order_id=4118 (attempt 1/3)
-2026-12-07 22:01:02 WARN  [db] sim-0140 Slow query on orders in 3786ms
-2026-12-07 22:01:16 ERROR [db] sim-0141 Query timed out after 5000ms on orders
-2026-12-07 22:01:32 ERROR [api] sim-0141 POST /checkout 504 in 3845ms
-2026-12-07 22:01:38 WARN  [db] sim-0141 Slow query on orders in 4934ms
-2026-12-07 22:01:42 DEBUG [api] sim-0141 Auth token validated user_id=456
-2026-12-07 22:01:53 ERROR [api] sim-0142 POST /checkout 504 in 3964ms
-2026-12-07 22:02:20 ERROR [api] sim-0143 POST /checkout 504 in 2674ms
-2026-12-07 22:02:27 WARN  [checkout] sim-0144 Retrying payment order_id=1477 (attempt 3/3)
-2026-12-07 22:02:35 ERROR [db] sim-0145 Query timed out after 5000ms on orders
-2026-12-07 22:02:54 ERROR [api] sim-0145 POST /checkout 504 in 4684ms
-2026-12-07 22:03:10 WARN  [payment] sim-0146 Card declined order_id=3531, asking user to retry
-2026-12-07 22:03:36 ERROR [payment] sim-0147 Charge failed order_id=1261: database timeout
-2026-12-07 22:03:40 ERROR [payment] sim-0148 Charge failed order_id=7830: database timeout
-2026-12-07 22:04:00 DEBUG [api] sim-0149 Auth token validated user_id=496
-2026-12-07 22:04:11 ERROR [db] sim-0149 Query timed out after 5000ms on orders
-2026-12-07 22:04:39 INFO  [api] sim-0150 GET /products?page=2 200 in 105ms
-2026-12-07 22:04:46 INFO  [checkout] sim-0150 Order placed order_id=2447 total=273.63
-2026-12-07 22:04:51 ERROR [payment] sim-0151 Charge failed order_id=4619: database timeout
-2026-12-07 22:05:19 WARN  [checkout] sim-0152 Retrying payment order_id=1261 (attempt 1/3)
-2026-12-07 22:05:23 WARN  [db] sim-0153 Connection pool exhausted 19/20
-2026-12-07 22:05:51 ERROR [payment] sim-0154 Charge failed order_id=6568: database timeout
-2026-12-07 22:05:58 ERROR [db] sim-0154 Query timed out after 5000ms on orders
-2026-12-07 22:06:25 INFO  [api] sim-0155 GET /cart 200 in 6ms
-2026-12-07 22:06:32 WARN  [payment] sim-0155 Card declined order_id=5904, asking user to retry
+2026-12-07 14:33:06 INFO  [db] sim-0091 Connection pool usage 4/20
+2026-12-07 14:33:07 ERROR [db] sim-0092 Query timed out after 5000ms on orders
+2026-12-07 14:33:20 WARN  [db] sim-0092 Slow query on orders in 4547ms
+2026-12-07 14:33:29 WARN  [checkout] sim-0093 Retrying payment order_id=6908 (attempt 3/3)
+2026-12-07 14:33:45 INFO  [api] sim-0094 GET /cart 200 in 86ms
+2026-12-07 14:34:03 INFO  [checkout] sim-0094 Cart validated items=6
+2026-12-07 14:34:17 ERROR [api] sim-0095 POST /checkout 504 in 4374ms
+2026-12-07 14:34:33 WARN  [db] sim-0095 Connection pool exhausted 19/20
+2026-12-07 14:34:46 ERROR [payment] sim-0096 Charge failed order_id=9151: database timeout
+2026-12-07 14:34:49 WARN  [payment] sim-0097 Card declined order_id=6372, asking user to retry
+2026-12-07 14:35:02 WARN  [db] sim-0098 Slow query on orders in 3944ms
+2026-12-07 14:35:13 INFO  [api] sim-0098 GET /cart 200 in 23ms
+2026-12-07 14:35:41 ERROR [payment] sim-0099 Charge failed order_id=2259: database timeout
+2026-12-07 14:36:00 ERROR [api] sim-0100 POST /checkout 504 in 4544ms
+2026-12-07 14:36:18 DEBUG [api] sim-0101 Auth token validated user_id=562
+2026-12-07 14:36:47 WARN  [payment] sim-0102 Card declined order_id=3580, asking user to retry
+2026-12-07 14:36:51 ERROR [payment] sim-0103 Charge failed order_id=7044: database timeout
+2026-12-07 14:36:54 INFO  [payment] sim-0104 Card charged order_id=2208 amount=137.74
+2026-12-07 14:37:14 WARN  [payment] sim-0105 Card declined order_id=3114, asking user to retry
+2026-12-07 14:37:24 DEBUG [api] sim-0106 Auth token validated user_id=966
+2026-12-07 14:37:42 ERROR [api] sim-0107 POST /checkout 504 in 4924ms
+2026-12-07 14:38:09 INFO  [api] sim-0108 GET /products?page=9 200 in 10ms
+2026-12-07 14:38:35 INFO  [checkout] sim-0109 Order placed order_id=8430 total=127.61
+2026-12-07 14:38:49 ERROR [api] sim-0110 POST /checkout 504 in 3914ms
+2026-12-07 14:38:53 WARN  [db] sim-0111 Slow query on orders in 4073ms
+2026-12-07 14:39:16 ERROR [payment] sim-0112 Charge failed order_id=2475: database timeout
+2026-12-07 14:39:27 ERROR [api] sim-0113 POST /checkout 504 in 4427ms
+2026-12-07 14:39:49 WARN  [checkout] sim-0114 Retrying payment order_id=5728 (attempt 2/3)
+2026-12-07 14:39:58 INFO  [api] sim-0114 GET /products?page=13 200 in 21ms
+2026-12-07 14:40:10 ERROR [api] sim-0115 POST /checkout 504 in 4440ms
+2026-12-07 14:40:20 INFO  [checkout] sim-0116 Order placed order_id=9351 total=93.44
+2026-12-07 14:40:44 DEBUG [checkout] sim-0117 Applying discount code none
+2026-12-07 14:40:46 ERROR [api] sim-0118 POST /checkout 504 in 4057ms
+2026-12-07 14:41:00 ERROR [db] sim-0119 Query timed out after 5000ms on orders
+2026-12-07 14:41:29 ERROR [db] sim-0120 Query timed out after 5000ms on orders
+2026-12-07 14:41:43 WARN  [db] sim-0120 Connection pool exhausted 19/20
+2026-12-07 14:42:10 WARN  [db] sim-0120 Slow query on orders in 4724ms
+2026-12-07 14:42:14 INFO  [payment] sim-0120 Card charged order_id=5450 amount=178.11
+2026-12-07 14:42:21 ERROR [api] sim-0121 POST /checkout 504 in 2715ms
+2026-12-07 14:42:23 DEBUG [checkout] sim-0122 Applying discount code none
+2026-12-07 14:42:45 ERROR [api] sim-0123 POST /checkout 504 in 2652ms
+2026-12-07 14:43:13 INFO  [api] sim-0123 GET /cart 200 in 43ms
+2026-12-07 14:43:39 WARN  [db] sim-0124 Connection pool exhausted 20/20
+2026-12-07 14:43:49 DEBUG [api] sim-0125 Auth token validated user_id=627
+2026-12-07 14:43:54 WARN  [db] sim-0126 Connection pool exhausted 20/20
+2026-12-07 14:44:03 ERROR [api] sim-0127 POST /checkout 504 in 4406ms
+2026-12-07 14:44:21 ERROR [db] sim-0127 Query timed out after 5000ms on orders
+2026-12-07 14:44:48 DEBUG [api] sim-0127 Auth token validated user_id=994
+2026-12-07 14:45:15 WARN  [payment] sim-0128 Card declined order_id=3695, asking user to retry
+2026-12-07 14:45:36 INFO  [payment] sim-0129 Card charged order_id=9409 amount=169.85
+2026-12-07 14:45:56 WARN  [db] sim-0130 Connection pool exhausted 19/20
+2026-12-07 14:46:24 ERROR [payment] sim-0130 Charge failed order_id=3218: database timeout
+2026-12-07 14:46:36 DEBUG [checkout] sim-0130 Applying discount code none
+2026-12-07 14:46:58 WARN  [db] sim-0131 Slow query on orders in 4396ms
+2026-12-07 14:47:06 INFO  [api] sim-0131 GET /products?page=20 200 in 9ms
+2026-12-07 14:47:20 DEBUG [api] sim-0132 Auth token validated user_id=549
+2026-12-07 14:47:29 INFO  [checkout] sim-0132 Cart validated items=2
+2026-12-07 14:47:38 ERROR [api] sim-0133 POST /checkout 504 in 4249ms
+2026-12-07 14:47:48 ERROR [payment] sim-0134 Charge failed order_id=4692: database timeout
+2026-12-07 14:48:16 ERROR [db] sim-0135 Query timed out after 5000ms on orders
+2026-12-07 14:48:22 DEBUG [db] sim-0136 Query ok on orders in 10ms
+2026-12-07 14:48:23 INFO  [api] sim-0136 GET /products?page=8 200 in 100ms
+2026-12-07 14:48:35 WARN  [db] sim-0137 Connection pool exhausted 19/20
+2026-12-07 14:48:48 ERROR [db] sim-0138 Query timed out after 5000ms on orders
+2026-12-07 14:49:05 ERROR [api] sim-0139 POST /checkout 504 in 3554ms
