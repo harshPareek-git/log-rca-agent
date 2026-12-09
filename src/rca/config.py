@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     # openrouter/free picks a free model per request; e.g. anthropic/claude-opus-5.5 is paid.
     llm_model: str = "openrouter/free"
     log_file: Path = LOG_FILE
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
 
 
 class ConfigError(Exception):

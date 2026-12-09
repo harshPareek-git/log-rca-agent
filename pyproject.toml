@@ -6,6 +6,7 @@ dependencies = [
     "fastapi[standard]>=0.165.2",
     "openai>=3.65.0",
     "pydantic-settings>=2.16.4",
+    "structlog>=26.1.0",
 ]
 
 [build-system]

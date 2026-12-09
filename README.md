@@ -15,6 +15,7 @@ flowchart LR
             app["app.py<br/>app instance"]
             factory["factory.py<br/>create_app(settings)"]
             routes["routes.py<br/>routes + error → status"]
+            mw["middleware.py<br/>request_id · request logs"]
         end
         subgraph core["core/ (no web code)"]
             analysis["analysis.py<br/>prompt · validate · retry"]
@@ -23,6 +24,7 @@ flowchart LR
             models["models.py<br/>Pydantic models"]
         end
         config["config.py<br/>Settings · get_settings()"]
+        logsetup["logging_setup.py<br/>JSON logs (structlog)"]
     end
 
     logfile[("logs/app.log")]
@@ -34,6 +36,8 @@ flowchart LR
     client -- "GET /health<br/>GET /logs/search<br/>POST /rca" --> app
     app -- "create_app()" --> factory
     factory -- includes --> routes
+    factory -- "adds" --> mw
+    factory -- "configure_logging()" --> logsetup
     routes -. validates with .-> models
     routes -- "/logs/search" --> reader
     routes -- "/rca" --> analysis
@@ -79,9 +83,11 @@ flowchart LR
 ```
 src/rca/
 ├── config.py          Settings (pydantic-settings) from env / .env; get_settings()
+├── logging_setup.py   configure_logging(): every log line as JSON on stdout (structlog)
 ├── api/               HTTP layer: knows FastAPI, no analysis logic
 │   ├── app.py         the `app` instance that `fastapi dev` serves
 │   ├── factory.py     create_app(settings=None); importing it has no side effects
+│   ├── middleware.py  request_id per request: on every log line and in X-Request-ID
 │   └── routes.py      routes; turns core errors into status codes
 └── core/              logic: no FastAPI, reusable from scripts, workers, a CLI
     ├── analysis.py    analyze(): prompt, LLM call, validation, retry
@@ -93,7 +99,8 @@ scripts/
 └── first_llm_call.py  RCA-4 one-off: summarize 20 lines with llm.complete()
 tests/
 ├── test_api.py        API tests, with the LLM call mocked
-└── test_config.py     missing key fails fast; the key is never printed
+├── test_config.py     missing key fails fast; the key is never printed
+└── test_logging.py    one request's JSON log lines share the X-Request-ID
 ```
 
 `create_app()` builds a fresh app each call, so tests (or a future worker) can pass their own
@@ -139,6 +146,7 @@ Settings are read from environment variables, then `.env` in the project root (e
 | `LLM_MODEL` | no | `openrouter/free` | Model id, e.g. `anthropic/claude-opus-5.5` (paid). `openrouter/free` routes to a random free model |
 | `ENV` | no | `dev` | `dev`, `test` or `prod` |
 | `LOG_FILE` | no | `logs/app.log` | Log file to analyze |
+| `LOG_LEVEL` | no | `INFO` | `DEBUG`, `INFO`, `WARNING` or `ERROR` |
 
 A missing or invalid setting stops the app at startup with a message saying what to fix:
 
@@ -175,6 +183,24 @@ curl -X POST http://127.0.0.1:8000/rca \
 
 (Shortened; the model's wording varies. Free models can take up to a minute.)
 
+## Logging
+
+Every log line is one JSON object on stdout, including uvicorn's. Each request gets a
+`request_id` that is added to every line logged while handling it and returned in the
+`X-Request-ID` response header. A caller's own `X-Request-ID` is reused if it is 1–64 characters
+of `A-Z a-z 0-9 . _ -`; otherwise a new one is generated. One `POST /rca` (abridged):
+
+```json
+{"event": "request started", "method": "POST", "path": "/rca", "request_id": "521d1e8f…", "level": "info", "logger": "rca.api.middleware", "timestamp": "2026-12-09T17:05:07.514578Z"}
+{"event": "rca window read", "lines": 70, "window_start": "2026-12-07T14:25:00", "window_end": "2026-12-07T14:40:00", "request_id": "521d1e8f…"}
+{"event": "llm attempt failed", "attempt": 1, "max_attempts": 2, "error": "no JSON object in the reply", "request_id": "521d1e8f…", "level": "warning"}
+{"event": "llm attempt ok", "attempt": 2, "model": "…", "tokens_in": 1200, "tokens_out": 80, "duration_ms": 41230.5, "confidence": 0.9, "evidence_lines": 6, "request_id": "521d1e8f…"}
+{"event": "request finished", "status": 200, "duration_ms": 41240.1, "request_id": "521d1e8f…"}
+```
+
+To follow one request: `uv run fastapi dev src/rca/api/app.py | grep 521d1e8f`, or pipe through
+`jq 'select(.request_id == "521d1e8f…")'`. Query strings and exception locals are never logged.
+
 ## Endpoints
 
 | Method | Path | Description |
@@ -210,6 +236,6 @@ See `--help` for `--lines`, `--minutes`, and `--incident-at`.
 uv run pytest -v
 ```
 
-The tests cover `/health`, `/logs/search`, `/rca`, and the settings. They build the app with
+The tests cover `/health`, `/logs/search`, `/rca`, the settings, and request-ID logging. They build the app with
 their own `Settings` (fake key, no `.env`) and replace `llm.complete` with a fake, so they need
 no network or API key and run in under a second.

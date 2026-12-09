@@ -1,8 +1,9 @@
 """Root cause analysis: log window -> LLM -> validated RCAResponse."""
 
-import logging
 import re
+import time
 
+import structlog
 from pydantic import ValidationError
 
 from rca.config import Settings, get_settings
@@ -10,7 +11,7 @@ from rca.core import llm
 from rca.core.log_reader import read_window
 from rca.core.models import LLMVerdict, RCAResponse
 
-logger = logging.getLogger(__name__)
+logger = structlog.get_logger(__name__)
 MAX_ATTEMPTS = 2  # first try + one retry with the validation error fed back
 
 SYSTEM_PROMPT = """You are an SRE doing root cause analysis on application logs.
@@ -65,6 +66,8 @@ def analyze(start, end, settings: Settings | None = None):
     lines = read_window(start, end, path=settings.log_file)
     if not lines:
         raise NoLogsInWindow(f"no log lines between {start} and {end}")
+    log = logger.bind(window_start=start.isoformat(), window_end=end.isoformat())
+    log.info("rca window read", lines=len(lines))
 
     lines_by_no = {line.line_no: line for line in lines}
     numbered = "\n".join(f"{line.line_no}| {line.text}" for line in lines)
@@ -76,13 +79,37 @@ def analyze(start, end, settings: Settings | None = None):
             prompt = user
         else:
             prompt = f"{user}\n\nYour previous reply was rejected: {error}\nReply again with only the JSON object."
+        reply = None
+        started = time.perf_counter()
         try:
             reply = llm.complete(SYSTEM_PROMPT, prompt, settings=settings)
             result = parse_verdict(reply.text, lines_by_no)
-            logger.info("RCA ok on attempt %d with %s", attempt, reply.model)
-            return result
         except (llm.LLMError, ValidationError, ValueError) as e:
             error = str(e)[:500]
-            logger.warning("RCA attempt %d/%d failed: %s", attempt, MAX_ATTEMPTS, error)
+            log.warning(
+                "llm attempt failed",
+                attempt=attempt,
+                max_attempts=MAX_ATTEMPTS,
+                duration_ms=_ms_since(started),
+                model=reply.model if reply else None,  # None: the call itself failed
+                error=error,
+            )
+            continue
+        log.info(
+            "llm attempt ok",
+            attempt=attempt,
+            duration_ms=_ms_since(started),
+            model=reply.model,
+            tokens_in=reply.tokens_in,
+            tokens_out=reply.tokens_out,
+            confidence=result.confidence,
+            evidence_lines=len(result.evidence_lines),
+        )
+        return result
 
+    log.error("rca failed", attempts=MAX_ATTEMPTS, error=error)
     raise RCAFailed(f"no valid answer after {MAX_ATTEMPTS} attempts; last error: {error}")
+
+
+def _ms_since(started):
+    return round((time.perf_counter() - started) * 1000, 1)
