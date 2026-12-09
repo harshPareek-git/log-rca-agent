@@ -1,9 +1,11 @@
 """HTTP routes. Thin: validate input, call rca.core, turn core errors into status codes."""
 
+from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from rca.config import Settings
 from rca.core import analysis, log_reader
@@ -30,6 +32,15 @@ def get_log_file(settings: AppSettings) -> Path:
 
 
 LogFile = Annotated[Path, Depends(get_log_file)]
+
+
+async def get_db_session(request: Request) -> AsyncIterator[AsyncSession]:
+    """One session per request, closed afterwards. Routes commit explicitly when they write."""
+    async with request.app.state.session_factory() as session:
+        yield session
+
+
+DbSession = Annotated[AsyncSession, Depends(get_db_session)]
 
 
 @router.get("/health")

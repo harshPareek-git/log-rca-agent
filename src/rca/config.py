@@ -16,9 +16,16 @@ ENV_FILE = PROJECT_ROOT / ".env"
 LOG_FILE = PROJECT_ROOT / "logs" / "app.log"
 
 
-class Settings(BaseSettings):
+class DatabaseSettings(BaseSettings):
+    """Just the database settings, so Alembic migrations run without the app's other settings."""
+
     model_config = SettingsConfigDict(env_file=ENV_FILE, extra="ignore")
 
+    # SecretStr because the URL holds the password. Default: deploy/docker-compose.yml's Postgres.
+    database_url: SecretStr = SecretStr("postgresql+asyncpg://rca:rca@127.0.0.1:5432/rca")
+
+
+class Settings(DatabaseSettings):
     env: Literal["dev", "test", "prod"] = "dev"
     openrouter_api_key: SecretStr  # required; SecretStr prints as '**********', never the value
     # openrouter/free picks a free model per request; e.g. anthropic/claude-opus-5.5 is paid.

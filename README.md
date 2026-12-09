@@ -83,25 +83,34 @@ flowchart LR
 ```
 src/rca/
 ├── config.py          Settings (pydantic-settings) from env / .env; get_settings()
+│                      DatabaseSettings: just DATABASE_URL, used by Alembic
 ├── logging_setup.py   configure_logging(): every log line as JSON on stdout (structlog)
 ├── api/               HTTP layer: knows FastAPI, no analysis logic
 │   ├── app.py         the `app` instance that `fastapi dev` serves
-│   ├── factory.py     create_app(settings=None); importing it has no side effects
+│   ├── factory.py     create_app(settings=None) + lifespan (DB engine open/close)
 │   ├── middleware.py  request_id per request: on every log line and in X-Request-ID
-│   └── routes.py      routes; turns core errors into status codes
+│   └── routes.py      routes; turns core errors into status codes; DbSession dependency
 └── core/              logic: no FastAPI, reusable from scripts, workers, a CLI
     ├── analysis.py    analyze(): prompt, LLM call, validation, retry
     ├── log_reader.py  read_window() and search() over the log file
     ├── llm.py         thin OpenRouter client; the only code that talks to the network
     └── models.py      Pydantic models for the request, the LLM's reply, and the response
+└── db/                Postgres: SQLAlchemy 2.0 async
+    ├── base.py        declarative Base with a constraint naming convention
+    ├── models.py      ORM tables: Incident
+    └── session.py     make_engine(), make_session_factory()
+migrations/            Alembic: env.py (async, reads DATABASE_URL) and versions/
+alembic.ini            Alembic logging only; the rest is [tool.alembic] in pyproject.toml
 deploy/
 └── docker-compose.yml local Postgres (pgvector) + Redis, with volumes and healthchecks
 scripts/
 ├── gen_logs.py        generates a fake log with a DB-timeout incident
 └── first_llm_call.py  RCA-4 one-off: summarize 20 lines with llm.complete()
 tests/
+├── conftest.py        db_session fixture: a transaction rolled back after each test
 ├── test_api.py        API tests, with the LLM call mocked
 ├── test_config.py     missing key fails fast; the key is never printed
+├── test_db.py         Incident round trip, JSONB query, CHECK constraint, lifespan
 └── test_logging.py    one request's JSON log lines share the X-Request-ID
 ```
 
@@ -154,6 +163,33 @@ docker compose -f deploy/docker-compose.yml exec postgres psql -U rca -d rca   #
 docker compose -f deploy/docker-compose.yml exec redis redis-cli               # Redis shell
 ```
 
+## Database and migrations
+
+Tables are SQLAlchemy 2.0 models in `src/rca/db/models.py`; Alembic turns model changes into
+migration files in `migrations/versions/`. Alembic reads `DATABASE_URL` (or the compose default),
+not `alembic.ini`, and doesn't need `OPENROUTER_API_KEY`.
+
+```bash
+uv run alembic upgrade head        # apply all migrations (creates the incidents table)
+uv run alembic downgrade -1        # undo the latest migration
+uv run alembic current             # which migration the database is at
+uv run alembic upgrade head --sql  # print the SQL instead of running it
+```
+
+After changing a model:
+
+```bash
+uv run alembic revision --autogenerate -m "add severity to incidents"
+# read the new file in migrations/versions/ and fix it if needed: autogenerate can't detect
+# renames, for example (it sees a drop and an add)
+uv run alembic upgrade head
+uv run alembic check               # "No new upgrade operations detected" = DB matches the models
+```
+
+`incidents` columns: `id` (UUID), `title`, `service` (indexed), `started_at` (timestamptz, indexed),
+`status` (`open` / `investigating` / `resolved`, enforced by a CHECK constraint), `context_pack`
+(JSONB), `created_at`, `updated_at`.
+
 ## Setup
 
 ```bash
@@ -173,6 +209,7 @@ Settings are read from environment variables, then `.env` in the project root (e
 | `ENV` | no | `dev` | `dev`, `test` or `prod` |
 | `LOG_FILE` | no | `logs/app.log` | Log file to analyze |
 | `LOG_LEVEL` | no | `INFO` | `DEBUG`, `INFO`, `WARNING` or `ERROR` |
+| `DATABASE_URL` | no | `postgresql+asyncpg://rca:rca@127.0.0.1:5432/rca` | Postgres URL (the compose service by default). Held as a `SecretStr` |
 
 A missing or invalid setting stops the app at startup with a message saying what to fix:
 
@@ -262,6 +299,11 @@ See `--help` for `--lines`, `--minutes`, and `--incident-at`.
 uv run pytest -v
 ```
 
-The tests cover `/health`, `/logs/search`, `/rca`, the settings, and request-ID logging. They build the app with
-their own `Settings` (fake key, no `.env`) and replace `llm.complete` with a fake, so they need
-no network or API key and run in under a second.
+The tests cover `/health`, `/logs/search`, `/rca`, the settings, request-ID logging, and the
+database. They build the app with their own `Settings` (fake key, no `.env`) and replace
+`llm.complete` with a fake, so they need no network or API key and run in under a second.
+
+The database tests in `test_db.py` need Postgres running and migrated
+(`docker compose -f deploy/docker-compose.yml up -d && uv run alembic upgrade head`). Each runs
+in a transaction that is rolled back, so they leave no rows behind. Without Postgres they are
+skipped with a message saying what to run; `pytest -rs` shows the reasons.
