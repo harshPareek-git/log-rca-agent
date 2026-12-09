@@ -1,5 +1,6 @@
 """App factory. Importing this module has no side effects; tests build apps from here."""
 
+import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -22,11 +23,15 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     engine = make_engine(app.state.settings)  # lazy: no connection is opened until first use
     app.state.db_engine = engine
     app.state.session_factory = make_session_factory(engine)
+    app.state.job_queue = None  # arq Redis pool, opened on first use (see deps.get_job_queue)
+    app.state.job_queue_lock = asyncio.Lock()
     logger.info("app started", env=app.state.settings.env)
     try:
         yield
     finally:
         await engine.dispose()  # close pooled connections cleanly
+        if app.state.job_queue is not None:
+            await app.state.job_queue.aclose()
         logger.info("app stopped")
 
 

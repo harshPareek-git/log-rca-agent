@@ -10,47 +10,46 @@ the root cause, the log lines that prove it, and a confidence score.
 flowchart LR
     client([Client / curl / Swagger UI])
 
-    subgraph pkg["src/rca package"]
+    subgraph apiproc["API process: fastapi dev src/rca/api/app.py"]
         subgraph api["api/ (HTTP layer)"]
-            app["app.py<br/>app instance"]
-            factory["factory.py<br/>create_app(settings)"]
-            routes["routes.py<br/>routes + error → status"]
+            factory["factory.py<br/>create_app() · lifespan"]
             mw["middleware.py<br/>request_id · request logs"]
+            routes["routes.py<br/>/health · /logs/search · /rca"]
+            incidents["incidents.py<br/>/incidents · /investigate"]
         end
         subgraph core["core/ (no web code)"]
             analysis["analysis.py<br/>prompt · validate · retry"]
-            reader["log_reader.py<br/>read_window() · search()"]
-            llm["llm.py<br/>complete()"]
-            models["models.py<br/>Pydantic models"]
+            reader["log_reader.py"]
+            llm["llm.py"]
         end
-        config["config.py<br/>Settings · get_settings()"]
-        logsetup["logging_setup.py<br/>JSON logs (structlog)"]
+        dbq["db/incidents.py<br/>queries"]
+    end
+
+    subgraph workerproc["Worker process: arq rca.worker.WorkerSettings"]
+        jobs["jobs.py<br/>investigate_incident()"]
     end
 
     logfile[("logs/app.log")]
-    openrouter{{"OpenRouter API<br/>(LLM_MODEL)"}}
-    gen["scripts/gen_logs.py"]
-    tests["tests/"]
-    envfile[(".env / env vars")]
+    postgres[("Postgres<br/>incidents")]
+    redis[("Redis<br/>rca:queue")]
+    openrouter{{"OpenRouter API"}}
 
-    client -- "GET /health<br/>GET /logs/search<br/>POST /rca" --> app
-    app -- "create_app()" --> factory
-    factory -- includes --> routes
-    factory -- "adds" --> mw
-    factory -- "configure_logging()" --> logsetup
-    routes -. validates with .-> models
+    client --> mw --> routes
+    mw --> incidents
+    factory -. "builds app, Settings,<br/>JSON logging, DB engine" .-> api
     routes -- "/logs/search" --> reader
     routes -- "/rca" --> analysis
-    analysis --> reader
-    reader --> logfile
-    analysis --> llm
-    llm -- "HTTPS, OPENROUTER_API_KEY" --> openrouter
-    envfile -. read by .-> config
-    config -. "Settings (fails fast)" .-> factory
-    gen -- writes --> logfile
-    tests -- "TestClient(create_app(TEST_SETTINGS))" --> factory
-    tests -. "mocks llm.complete" .-> llm
+    analysis --> reader --> logfile
+    analysis --> llm -- HTTPS --> openrouter
+    incidents --> dbq --> postgres
+    incidents -- "enqueue job<br/>(job id per incident)" --> redis
+    redis -- "job" --> jobs
+    jobs -- "running → done" --> postgres
 ```
+
+Settings come from env vars / `.env` (`config.py`); every process logs JSON lines
+(`logging_setup.py`) that carry the `request_id`, including the worker's lines for a job the
+request queued.
 
 ### Request flow for `POST /rca`
 
@@ -85,6 +84,8 @@ src/rca/
 ├── config.py          Settings (pydantic-settings) from env / .env; get_settings()
 │                      DatabaseSettings: just DATABASE_URL, used by Alembic
 ├── logging_setup.py   configure_logging(): every log line as JSON on stdout (structlog)
+├── jobs.py            background jobs: investigate_incident(); queue name and job ids
+├── worker.py          arq WorkerSettings: `uv run arq rca.worker.WorkerSettings`
 ├── api/               HTTP layer: knows FastAPI, no analysis logic
 │   ├── app.py         the `app` instance that `fastapi dev` serves
 │   ├── deps.py        shared dependencies: AppSettings, LogFile, DbSession
@@ -116,6 +117,7 @@ tests/
 ├── test_db.py         Incident round trip, JSONB query, CHECK constraint, lifespan
 ├── test_incident_queries.py  db/incidents.py: create, get, pagination, filters
 ├── test_incidents_api.py     /incidents endpoints: 201/404/422, pagination, filters
+├── test_investigations.py    /investigate rules, the job, a real arq worker (burst mode)
 └── test_logging.py    one request's JSON log lines share the X-Request-ID
 ```
 
@@ -215,6 +217,7 @@ Settings are read from environment variables, then `.env` in the project root (e
 | `LOG_FILE` | no | `logs/app.log` | Log file to analyze |
 | `LOG_LEVEL` | no | `INFO` | `DEBUG`, `INFO`, `WARNING` or `ERROR` |
 | `DATABASE_URL` | no | `postgresql+asyncpg://rca:rca@127.0.0.1:5432/rca` | Postgres URL (the compose service by default). Held as a `SecretStr` |
+| `REDIS_URL` | no | `redis://127.0.0.1:6379/0` | Redis for the job queue (the compose service by default). Held as a `SecretStr` |
 
 A missing or invalid setting stops the app at startup with a message saying what to fix:
 
@@ -227,7 +230,8 @@ Set them as environment variables or in /path/to/project/.env
 ## Run
 
 ```bash
-uv run fastapi dev src/rca/api/app.py
+uv run fastapi dev src/rca/api/app.py      # the API
+uv run arq rca.worker.WorkerSettings       # the worker, in a second terminal (for /investigate)
 ```
 
 The API runs at http://127.0.0.1:8000, with interactive docs at http://127.0.0.1:8000/docs.
@@ -279,6 +283,7 @@ To follow one request: `uv run fastapi dev src/rca/api/app.py | grep 521d1e8f`, 
 | POST | `/incidents` | Create an incident; `201` with a `Location` header |
 | GET | `/incidents/{id}` | One incident, including `context_pack`; `404` if unknown |
 | GET | `/incidents?limit=&offset=&service=&status=` | Incidents, newest `started_at` first (`limit` 1–100, default 20) |
+| POST | `/incidents/{id}/investigate` | Start a background investigation; `202` if started, `200` if one is already queued/running/done |
 
 `/rca` errors:
 
@@ -307,6 +312,24 @@ curl -X POST http://127.0.0.1:8000/incidents -H 'Content-Type: application/json'
 `GET /incidents` returns `{"items": [...], "total": 2, "limit": 20, "offset": 0}`. Items leave
 out `context_pack`; get one incident for that. Next page: `offset + limit`, until
 `offset >= total`. Filter with `service=payment` and/or `status=open`.
+
+### Background investigations
+
+`POST /incidents/{id}/investigate` puts a job on the Redis queue and returns at once; the worker
+process runs it. Follow progress with `GET /incidents/{id}`: `investigation_status` goes
+`queued` → `running` → `done` (or `failed`), and the incident's `status` becomes `investigating`.
+For now the job only simulates work for a few seconds; the real analysis comes later.
+
+It is safe to call repeatedly (idempotent):
+
+| Current `investigation_status` | Result |
+|---|---|
+| `null` (never investigated) or `failed` | starts one: `202`, `"enqueued": true` |
+| `queued`, `running` or `done` | nothing new: `200`, `"enqueued": false` |
+
+Postgres decides this with a single `UPDATE ... WHERE`, so two requests at the same moment can't
+both start one, and arq refuses a second job with the same id (`investigate:<incident id>`). If
+Redis is down the endpoint returns `503` and leaves the status as it was, so you can retry.
 
 ## Sample logs
 

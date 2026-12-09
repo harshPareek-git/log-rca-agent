@@ -32,6 +32,8 @@ class Settings(DatabaseSettings):
     llm_model: str = "openrouter/free"
     log_file: Path = LOG_FILE
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+    # Job queue (arq). Default: deploy/docker-compose.yml's Redis. SecretStr: may hold a password.
+    redis_url: SecretStr = SecretStr("redis://127.0.0.1:6379/0")
 
 
 class ConfigError(Exception):

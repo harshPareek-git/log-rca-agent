@@ -53,6 +53,16 @@ class IncidentStatus(StrEnum):
     RESOLVED = "resolved"
 
 
+class InvestigationStatus(StrEnum):
+    """State of the background investigation job, separate from the incident's own status:
+    an incident can be `open` while its investigation is `done`."""
+
+    QUEUED = "queued"
+    RUNNING = "running"
+    DONE = "done"
+    FAILED = "failed"
+
+
 class IncidentCreate(BaseModel):
     """Body of POST /incidents. id, created_at and updated_at are set by the server."""
 
@@ -77,6 +87,7 @@ class IncidentSummary(BaseModel):
     service: str
     started_at: datetime
     status: IncidentStatus
+    investigation_status: InvestigationStatus | None  # None: never investigated
     created_at: datetime
     updated_at: datetime
 
@@ -94,3 +105,12 @@ class IncidentPage(BaseModel):
     total: int  # matching incidents across all pages
     limit: int
     offset: int
+
+
+class InvestigationRequested(BaseModel):
+    """POST /incidents/{id}/investigate."""
+
+    incident_id: uuid.UUID
+    job_id: str
+    investigation_status: InvestigationStatus
+    enqueued: bool  # False: one was already queued/running/done, so nothing new was started

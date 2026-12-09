@@ -1,17 +1,29 @@
-"""Incident endpoints: create, get, list. Backed by Postgres through rca.db.incidents."""
+"""Incident endpoints: create, get, list, investigate. Backed by Postgres through
+rca.db.incidents; investigations run in the arq worker (rca.jobs)."""
 
 import uuid
 from typing import Annotated
 
+import structlog
 from fastapi import APIRouter, HTTPException, Query, Response, status
+from redis.exceptions import RedisError
 
-from rca.api.deps import DbSession
-from rca.core.models import IncidentCreate, IncidentOut, IncidentPage, IncidentStatus, IncidentSummary
+from rca.api.deps import DbSession, JobQueue
+from rca.core.models import (
+    IncidentCreate,
+    IncidentOut,
+    IncidentPage,
+    IncidentStatus,
+    IncidentSummary,
+    InvestigationRequested,
+)
 from rca.db import incidents as incident_queries
+from rca.jobs import INVESTIGATE, investigation_job_id
 
 router = APIRouter(prefix="/incidents", tags=["incidents"])
 
 MAX_PAGE_SIZE = 100
+logger = structlog.get_logger(__name__)
 
 
 @router.post("", response_model=IncidentOut, status_code=status.HTTP_201_CREATED)
@@ -46,3 +58,40 @@ async def list_incidents(
     return IncidentPage(
         items=[IncidentSummary.model_validate(i) for i in items], total=total, limit=limit, offset=offset
     )
+
+
+@router.post(
+    "/{incident_id}/investigate",
+    response_model=InvestigationRequested,
+    status_code=status.HTTP_202_ACCEPTED,
+    responses={200: {"model": InvestigationRequested, "description": "Already queued, running or done"}},
+)
+async def investigate_incident(incident_id: uuid.UUID, session: DbSession, queue: JobQueue,
+                               response: Response):
+    """Start a background investigation. Safe to call repeatedly: while one is queued or
+    running, or once it is done, this changes nothing and returns 200. A failed one is retried."""
+    incident, previous, started = await incident_queries.request_investigation(session, incident_id)
+    if incident is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"incident {incident_id} not found")
+    job_id = investigation_job_id(incident_id)
+    if not started:
+        response.status_code = status.HTTP_200_OK
+        return InvestigationRequested(incident_id=incident_id, job_id=job_id,
+                                      investigation_status=incident.investigation_status, enqueued=False)
+
+    # Commit `queued` before enqueueing, so the worker can never see the old status.
+    await session.commit()
+    request_id = structlog.contextvars.get_contextvars().get("request_id")
+    try:
+        # _job_id: arq skips the enqueue if this id is already queued or running (returns None).
+        await queue.enqueue_job(INVESTIGATE, str(incident_id), request_id=request_id, _job_id=job_id)
+    except (OSError, RedisError) as e:
+        # Not queued after all: put the status back so the client can simply try again.
+        await incident_queries.set_investigation_status(session, incident_id, previous)
+        await session.commit()
+        logger.error("enqueue failed", incident_id=str(incident_id), error=e.__class__.__name__)
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "job queue unavailable") from e
+
+    logger.info("investigation enqueued", incident_id=str(incident_id), job_id=job_id)
+    return InvestigationRequested(incident_id=incident_id, job_id=job_id,
+                                  investigation_status=incident.investigation_status, enqueued=True)

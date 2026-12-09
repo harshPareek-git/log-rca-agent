@@ -6,10 +6,10 @@ These functions don't commit: the caller decides when the unit of work is done
 
 import uuid
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from rca.core.models import IncidentCreate, IncidentStatus
+from rca.core.models import IncidentCreate, IncidentStatus, InvestigationStatus
 from rca.db.models import Incident
 
 
@@ -51,3 +51,43 @@ async def list_incidents(
         .offset(offset)
     )
     return list(page), total or 0
+
+
+async def request_investigation(
+    session: AsyncSession, incident_id: uuid.UUID
+) -> tuple[Incident | None, InvestigationStatus | None, bool]:
+    """Atomically mark an incident's investigation `queued` if it may start.
+
+    May start from: never investigated (NULL), or `failed` (a retry). Not from `queued` or
+    `running` (one is in progress) or `done` (asking again changes nothing: idempotent).
+
+    Returns (incident, previous status, started). incident is None if it doesn't exist.
+    One UPDATE ... WHERE does the check and the change together, so two requests at the same
+    moment can't both start an investigation.
+    """
+    previous = await session.scalar(
+        select(Incident.investigation_status).where(Incident.id == incident_id)
+    )
+    result = await session.execute(
+        update(Incident)
+        .where(
+            Incident.id == incident_id,
+            or_(
+                Incident.investigation_status.is_(None),
+                Incident.investigation_status == InvestigationStatus.FAILED,
+            ),
+        )
+        .values(investigation_status=InvestigationStatus.QUEUED)
+        .returning(Incident.id)
+    )
+    started = result.scalar_one_or_none() is not None
+    incident = await session.get(Incident, incident_id, populate_existing=True)  # reload fresh values
+    return incident, previous, started
+
+
+async def set_investigation_status(
+    session: AsyncSession, incident_id: uuid.UUID, status: InvestigationStatus | None
+) -> None:
+    await session.execute(
+        update(Incident).where(Incident.id == incident_id).values(investigation_status=status)
+    )

@@ -8,10 +8,23 @@ from sqlalchemy import DateTime, Enum, String, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from rca.core.models import IncidentStatus
+from rca.core.models import IncidentStatus, InvestigationStatus
 from rca.db.base import Base
 
-__all__ = ["Incident", "IncidentStatus"]
+__all__ = ["Incident", "IncidentStatus", "InvestigationStatus"]
+
+
+def _text_enum(enum_cls, name):
+    """An enum stored as text + a CHECK constraint, not a native Postgres ENUM type: native enums
+    need extra migration steps to add a value and are left behind when the table is dropped."""
+    return Enum(
+        enum_cls,
+        native_enum=False,
+        create_constraint=True,
+        name=name,
+        length=20,
+        values_callable=lambda e: [m.value for m in e],  # store "open", not "OPEN"
+    )
 
 
 class Incident(Base):
@@ -26,18 +39,13 @@ class Incident(Base):
     service: Mapped[str] = mapped_column(String(100), index=True)
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     status: Mapped[IncidentStatus] = mapped_column(
-        # Stored as text + a CHECK constraint, not a native Postgres ENUM type: native enums need
-        # extra migration steps to add a value and are left behind when the table is dropped.
-        Enum(
-            IncidentStatus,
-            native_enum=False,
-            create_constraint=True,
-            name="status",
-            length=20,
-            values_callable=lambda e: [m.value for m in e],  # store "open", not "OPEN"
-        ),
+        _text_enum(IncidentStatus, "status"),
         default=IncidentStatus.OPEN,
         server_default=IncidentStatus.OPEN.value,
+    )
+    # The background investigation job's state; NULL until the first investigation is requested.
+    investigation_status: Mapped[InvestigationStatus | None] = mapped_column(
+        _text_enum(InvestigationStatus, "investigation_status")
     )
     # Everything gathered for the RCA (log lines, metrics, deploys, ...). JSONB: binary JSON
     # that Postgres can index and query inside.

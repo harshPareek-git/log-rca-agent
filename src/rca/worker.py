@@ -1,0 +1,44 @@
+"""The arq worker process. Run with: uv run arq rca.worker.WorkerSettings
+
+Importing this reads settings (env / .env) and fails fast on bad ones, like rca.api.app.
+The job code lives in rca.jobs, which tests import instead.
+"""
+
+from arq import func
+from arq.connections import RedisSettings
+
+from rca.config import get_settings
+from rca.db.session import make_engine, make_session_factory
+from rca.jobs import INVESTIGATE, QUEUE_NAME, investigate_incident
+from rca.logging_setup import configure_logging
+
+settings = get_settings()
+
+
+async def startup(ctx: dict) -> None:
+    """Once per worker process, before it takes jobs: one engine and session factory, shared."""
+    configure_logging(settings.log_level)
+    ctx["engine"] = make_engine(settings)
+    ctx["session_factory"] = make_session_factory(ctx["engine"])
+
+
+async def shutdown(ctx: dict) -> None:
+    await ctx["engine"].dispose()
+
+
+class WorkerSettings:
+    """arq reads these class attributes to configure the worker."""
+
+    redis_settings = RedisSettings.from_dsn(settings.redis_url.get_secret_value())
+    queue_name = QUEUE_NAME
+    functions = [
+        func(
+            investigate_incident,
+            name=INVESTIGATE,
+            timeout=300,  # seconds; the job is cancelled (and marked failed) after this
+            max_tries=1,  # no automatic retries yet; a failed investigation is marked failed
+            keep_result=0,  # don't keep the result in Redis, so the same job id can run again later
+        )
+    ]
+    on_startup = startup
+    on_shutdown = shutdown

@@ -2,13 +2,18 @@
 `session: DbSession`, and FastAPI calls the function and passes in the result."""
 
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from pathlib import Path
 from typing import Annotated
 
+from arq import ArqRedis, create_pool
+from arq.connections import RedisSettings
 from fastapi import Depends, HTTPException, Request
+from redis.exceptions import RedisError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rca.config import Settings
+from rca.jobs import QUEUE_NAME
 
 MISSING_LOG = "Log file not found. Run: uv run python scripts/gen_logs.py"
 
@@ -39,3 +44,23 @@ async def get_db_session(request: Request) -> AsyncIterator[AsyncSession]:
 
 
 DbSession = Annotated[AsyncSession, Depends(get_db_session)]
+
+
+async def get_job_queue(request: Request) -> ArqRedis:
+    """The app's arq connection to Redis, opened on first use (so the app starts even if Redis
+    is down; only endpoints that enqueue jobs fail). 503 if Redis can't be reached."""
+    state = request.app.state
+    async with state.job_queue_lock:  # two first requests at once must not open two pools
+        if state.job_queue is None:
+            redis_settings = replace(
+                RedisSettings.from_dsn(state.settings.redis_url.get_secret_value()),
+                conn_retries=1,  # fail in ~1s instead of arq's default ~5s of retries
+            )
+            try:
+                state.job_queue = await create_pool(redis_settings, default_queue_name=QUEUE_NAME)
+            except (OSError, RedisError) as e:
+                raise HTTPException(503, f"job queue unavailable: {e.__class__.__name__}") from e
+    return state.job_queue
+
+
+JobQueue = Annotated[ArqRedis, Depends(get_job_queue)]

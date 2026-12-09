@@ -61,11 +61,11 @@ def configure_logging(level: str = "INFO") -> None:
     root.handlers = [handler]
     root.setLevel(level.upper())
 
-    # uvicorn installs its own plain-text handlers; send its server logs through ours instead.
-    for name in ("uvicorn", "uvicorn.error"):
-        uvicorn_logger = logging.getLogger(name)
-        uvicorn_logger.handlers = []
-        uvicorn_logger.propagate = True
+    # uvicorn and the arq CLI install their own plain-text handlers; send their logs through ours.
+    for name in ("uvicorn", "uvicorn.error", "arq"):
+        library_logger = logging.getLogger(name)
+        library_logger.handlers = []
+        library_logger.propagate = True
     # Our middleware logs each request with its request_id, so uvicorn's access line is a duplicate.
     logging.getLogger("uvicorn.access").disabled = True
     # The HTTP client libraries (used by the OpenAI SDK and TestClient) log every call at INFO;
