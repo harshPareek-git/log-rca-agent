@@ -1,9 +1,12 @@
-from pathlib import Path
 from typing import Annotated
 
 from fastapi import FastAPI, HTTPException, Query
 
-LOG_FILE = Path(__file__).resolve().parent / "logs" / "app.log"
+import rca
+from log_reader import LOG_FILE, WindowTooLarge
+from models import RCARequest, RCAResponse
+
+MISSING_LOG = "Log file not found. Run: uv run python scripts/gen_logs.py"
 
 app = FastAPI()
 
@@ -19,7 +22,7 @@ def search_logs(
     limit: Annotated[int, Query(ge=1, le=1000)] = 100,
 ):
     if not LOG_FILE.exists():
-        raise HTTPException(404, "Log file not found. Run: uv run python scripts/gen_logs.py")
+        raise HTTPException(404, MISSING_LOG)
 
     needle = q.lower()
     matches = []
@@ -31,3 +34,18 @@ def search_logs(
                     break
 
     return {"query": q, "count": len(matches), "matches": matches}
+
+
+@app.post("/rca", response_model=RCAResponse)
+def root_cause_analysis(request: RCARequest):
+    """Ask the LLM for the root cause of what happened between start and end."""
+    if not LOG_FILE.exists():
+        raise HTTPException(404, MISSING_LOG)
+    try:
+        return rca.analyze(request.start, request.end)
+    except rca.NoLogsInWindow as e:
+        raise HTTPException(404, str(e))
+    except WindowTooLarge as e:
+        raise HTTPException(422, str(e))
+    except rca.RCAFailed as e:
+        raise HTTPException(502, str(e))
