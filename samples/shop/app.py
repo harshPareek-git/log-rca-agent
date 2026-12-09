@@ -76,7 +76,7 @@ def release_stock(order_id: int, items: dict[str, int]) -> None:
 
 def charge_card(order_id: int, amount: float, card: str) -> str:
     settings = CONFIG["payment"]
-    timeout = settings["timeout_s"]
+    timeout = settings["timeout_seconds"]
     payment_log.info("order_id=%d Charging %.2f %s via %s (timeout %.1fs)",
                      order_id, amount, CONFIG["shop"]["currency"], settings["gateway"], timeout)
     if random.random() < settings["decline_rate"]:
