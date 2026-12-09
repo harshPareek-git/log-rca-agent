@@ -12,7 +12,8 @@ flowchart LR
 
     subgraph pkg["src/rca package"]
         subgraph api["api/ (HTTP layer)"]
-            app["app.py<br/>create_app()"]
+            app["app.py<br/>app instance"]
+            factory["factory.py<br/>create_app(settings)"]
             routes["routes.py<br/>routes + error → status"]
         end
         subgraph core["core/ (no web code)"]
@@ -21,16 +22,18 @@ flowchart LR
             llm["llm.py<br/>complete()"]
             models["models.py<br/>Pydantic models"]
         end
-        config["config.py<br/>paths"]
+        config["config.py<br/>Settings · get_settings()"]
     end
 
     logfile[("logs/app.log")]
     openrouter{{"OpenRouter API<br/>(LLM_MODEL)"}}
     gen["scripts/gen_logs.py"]
-    tests["tests/test_api.py"]
+    tests["tests/"]
+    envfile[(".env / env vars")]
 
     client -- "GET /health<br/>GET /logs/search<br/>POST /rca" --> app
-    app -- includes --> routes
+    app -- "create_app()" --> factory
+    factory -- includes --> routes
     routes -. validates with .-> models
     routes -- "/logs/search" --> reader
     routes -- "/rca" --> analysis
@@ -38,9 +41,10 @@ flowchart LR
     reader --> logfile
     analysis --> llm
     llm -- "HTTPS, OPENROUTER_API_KEY" --> openrouter
-    config -. "LOG_FILE, ENV_FILE" .-> app
+    envfile -. read by .-> config
+    config -. "Settings (fails fast)" .-> factory
     gen -- writes --> logfile
-    tests -- "TestClient(create_app())" --> app
+    tests -- "TestClient(create_app(TEST_SETTINGS))" --> factory
     tests -. "mocks llm.complete" .-> llm
 ```
 
@@ -74,9 +78,10 @@ flowchart LR
 
 ```
 src/rca/
-├── config.py          project paths (.env, logs/app.log)
+├── config.py          Settings (pydantic-settings) from env / .env; get_settings()
 ├── api/               HTTP layer: knows FastAPI, no analysis logic
-│   ├── app.py         create_app(log_file=...) factory + the `app` instance
+│   ├── app.py         the `app` instance that `fastapi dev` serves
+│   ├── factory.py     create_app(settings=None); importing it has no side effects
 │   └── routes.py      routes; turns core errors into status codes
 └── core/              logic: no FastAPI, reusable from scripts, workers, a CLI
     ├── analysis.py    analyze(): prompt, LLM call, validation, retry
@@ -86,11 +91,13 @@ src/rca/
 scripts/
 ├── gen_logs.py        generates a fake log with a DB-timeout incident
 └── first_llm_call.py  RCA-4 one-off: summarize 20 lines with llm.complete()
-tests/test_api.py      API tests, with the LLM call mocked
+tests/
+├── test_api.py        API tests, with the LLM call mocked
+└── test_config.py     missing key fails fast; the key is never printed
 ```
 
 `create_app()` builds a fresh app each call, so tests (or a future worker) can pass their own
-settings, such as a different `log_file`, instead of patching globals.
+`Settings` instead of patching globals or needing a real `.env`.
 
 ### Design decisions
 
@@ -121,8 +128,25 @@ uv sync
 echo 'OPENROUTER_API_KEY=sk-or-...' > .env
 ```
 
-`.env` is gitignored. Optional: set `LLM_MODEL` to choose a model (default `openrouter/free`,
-which routes to a random free model).
+## Configuration
+
+Settings are read from environment variables, then `.env` in the project root (env vars win).
+`.env` is gitignored; never commit it.
+
+| Variable | Required | Default | Meaning |
+|----------|----------|---------|---------|
+| `OPENROUTER_API_KEY` | yes | | OpenRouter API key. Held as a `SecretStr`, so it prints as `**********` |
+| `LLM_MODEL` | no | `openrouter/free` | Model id, e.g. `anthropic/claude-opus-5.5` (paid). `openrouter/free` routes to a random free model |
+| `ENV` | no | `dev` | `dev`, `test` or `prod` |
+| `LOG_FILE` | no | `logs/app.log` | Log file to analyze |
+
+A missing or invalid setting stops the app at startup with a message saying what to fix:
+
+```
+rca.config.ConfigError: Invalid settings:
+  OPENROUTER_API_KEY: Field required
+Set them as environment variables or in /path/to/project/.env
+```
 
 ## Run
 
@@ -186,5 +210,6 @@ See `--help` for `--lines`, `--minutes`, and `--incident-at`.
 uv run pytest -v
 ```
 
-The three tests cover `/health`, `/logs/search`, and `/rca`. The `/rca` test replaces
-`llm.complete` with a fake, so it needs no network or API key and runs in under a second.
+The tests cover `/health`, `/logs/search`, `/rca`, and the settings. They build the app with
+their own `Settings` (fake key, no `.env`) and replace `llm.complete` with a fake, so they need
+no network or API key and run in under a second.

@@ -1284,7 +1284,7 @@ source = { editable = "." }
 dependencies = [
     { name = "fastapi", extra = ["standard"] },
     { name = "openai" },
-    { name = "python-dotenv" },
+    { name = "pydantic-settings" },
 ]
 
 [package.dev-dependencies]
@@ -1296,7 +1296,7 @@ dev = [
 requires-dist = [
     { name = "fastapi", extras = ["standard"], specifier = ">=0.165.2" },
     { name = "openai", specifier = ">=3.65.0" },
-    { name = "python-dotenv", specifier = ">=1.2.4" },
+    { name = "pydantic-settings", specifier = ">=2.16.4" },
 ]
 
 [package.metadata.requires-dev]

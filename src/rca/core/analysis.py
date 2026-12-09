@@ -5,7 +5,7 @@ import re
 
 from pydantic import ValidationError
 
-from rca.config import LOG_FILE
+from rca.config import Settings, get_settings
 from rca.core import llm
 from rca.core.log_reader import read_window
 from rca.core.models import LLMVerdict, RCAResponse
@@ -55,12 +55,14 @@ def parse_verdict(text, lines_by_no):
     return RCAResponse(root_cause=verdict.root_cause, evidence_lines=evidence, confidence=verdict.confidence)
 
 
-def analyze(start, end, path=LOG_FILE):
-    """RCA for the log lines between start and end in the log at path.
+def analyze(start, end, settings: Settings | None = None):
+    """RCA for the log lines between start and end in settings.log_file.
 
+    settings defaults to get_settings() (env / .env); the API passes the app's own settings.
     Raises NoLogsInWindow, log_reader.WindowTooLarge, or RCAFailed.
     """
-    lines = read_window(start, end, path=path)
+    settings = settings or get_settings()
+    lines = read_window(start, end, path=settings.log_file)
     if not lines:
         raise NoLogsInWindow(f"no log lines between {start} and {end}")
 
@@ -75,7 +77,7 @@ def analyze(start, end, path=LOG_FILE):
         else:
             prompt = f"{user}\n\nYour previous reply was rejected: {error}\nReply again with only the JSON object."
         try:
-            reply = llm.complete(SYSTEM_PROMPT, prompt)
+            reply = llm.complete(SYSTEM_PROMPT, prompt, settings=settings)
             result = parse_verdict(reply.text, lines_by_no)
             logger.info("RCA ok on attempt %d with %s", attempt, reply.model)
             return result

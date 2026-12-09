@@ -1,22 +1,17 @@
 """One place that talks to the LLM (OpenRouter, OpenAI-compatible API)."""
 
-import os
 from dataclasses import dataclass
 from functools import lru_cache
 
-from dotenv import load_dotenv
 from openai import OpenAI, OpenAIError
 
-from rca.config import ENV_FILE
+from rca.config import Settings, get_settings
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1"
-# Override in .env with LLM_MODEL=..., e.g. anthropic/claude-opus-5.5 (paid).
-# openrouter/free picks a free model per request; many are reasoning models that think first.
-DEFAULT_MODEL = "openrouter/free"
 
 
 class LLMError(Exception):
-    """The LLM could not give us an answer (config, network, provider, or empty reply)."""
+    """The LLM could not give us an answer (network, provider, or empty reply)."""
 
 
 @dataclass
@@ -28,21 +23,20 @@ class LLMReply:
 
 
 @lru_cache
-def _client():
-    load_dotenv(ENV_FILE)
-    api_key = os.environ.get("OPENROUTER_API_KEY")
-    if not api_key:
-        raise LLMError("OPENROUTER_API_KEY is not set. Add it to .env or export it.")
+def _client(api_key: str) -> OpenAI:
     return OpenAI(base_url=OPENROUTER_URL, api_key=api_key, timeout=90)
 
 
-def complete(system, user, max_tokens=4096):
-    """Send one system + user message, return the reply text. Raises LLMError on any failure."""
-    client = _client()
-    model = os.environ.get("LLM_MODEL", DEFAULT_MODEL)
+def complete(system, user, settings: Settings | None = None, max_tokens=4096):
+    """Send one system + user message, return the reply. Raises LLMError on any failure.
+
+    settings defaults to get_settings() (env / .env); the API passes the app's own settings.
+    """
+    settings = settings or get_settings()
+    client = _client(settings.openrouter_api_key.get_secret_value())
     try:
         response = client.chat.completions.create(
-            model=model,
+            model=settings.llm_model,
             max_tokens=max_tokens,  # reasoning models spend part of this thinking before they answer
             messages=[
                 {"role": "system", "content": system},

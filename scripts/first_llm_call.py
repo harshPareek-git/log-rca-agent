@@ -6,7 +6,7 @@ Run: uv run python scripts/first_llm_call.py
 
 import sys
 
-from rca.config import LOG_FILE
+from rca.config import ConfigError, get_settings
 from rca.core import llm
 
 SYSTEM_PROMPT = (
@@ -24,9 +24,13 @@ def pick_lines(lines, n=20, before=5):
 
 
 def main():
-    excerpt = "\n".join(pick_lines(LOG_FILE.read_text().splitlines()))
     try:
-        reply = llm.complete(SYSTEM_PROMPT, f"<logs>\n{excerpt}\n</logs>")
+        settings = get_settings()
+    except ConfigError as e:
+        sys.exit(str(e))
+    excerpt = "\n".join(pick_lines(settings.log_file.read_text().splitlines()))
+    try:
+        reply = llm.complete(SYSTEM_PROMPT, f"<logs>\n{excerpt}\n</logs>", settings=settings)
     except llm.LLMError as e:
         sys.exit(str(e))
     print(f"[{reply.model}: {reply.tokens_in} tokens in, {reply.tokens_out} out]\n", file=sys.stderr)

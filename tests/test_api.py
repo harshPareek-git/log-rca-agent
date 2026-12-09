@@ -1,10 +1,15 @@
 """API tests against the committed seed-42 fixture logs/app.log (first ERROR is line 131)."""
 from fastapi.testclient import TestClient
 
-from rca.api.app import create_app
+from rca.api.factory import create_app
+from rca.config import LOG_FILE, Settings
 from rca.core import llm
 
-client = TestClient(create_app())
+# Explicit settings: no .env read, a fake key, so the tests run anywhere (CI, fresh clone).
+TEST_SETTINGS = Settings(
+    _env_file=None, env="test", openrouter_api_key="test-key", llm_model="fake-model", log_file=LOG_FILE
+)
+client = TestClient(create_app(TEST_SETTINGS))
 
 
 def test_health():
@@ -28,7 +33,7 @@ def test_search_finds_first_db_timeout():
 def test_rca_with_mocked_llm(monkeypatch):
     sent = {}
 
-    def fake_complete(system, user, max_tokens=4096):
+    def fake_complete(system, user, settings=None, max_tokens=4096):
         sent["user"] = user
         return llm.LLMReply(
             text='{"root_cause": "orders DB query timed out in charge_card",'

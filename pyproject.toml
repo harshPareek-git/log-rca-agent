@@ -5,7 +5,7 @@ requires-python = ">=3.12"
 dependencies = [
     "fastapi[standard]>=0.165.2",
     "openai>=3.65.0",
-    "python-dotenv>=1.2.4",
+    "pydantic-settings>=2.16.4",
 ]
 
 [build-system]
