@@ -72,3 +72,7 @@ async def _set_investigation_status(
         if incident is not None:
             incident.investigation_status = status
             await session.commit()
+
+
+def _deliberate_type_error() -> str:
+    return 42  # RCA-15: proves CI turns red on a type error; reverted in the next commit
