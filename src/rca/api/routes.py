@@ -1,46 +1,14 @@
 """HTTP routes. Thin: validate input, call rca.core, turn core errors into status codes."""
 
-from collections.abc import AsyncIterator
-from pathlib import Path
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from sqlalchemy.ext.asyncio import AsyncSession
+from fastapi import APIRouter, HTTPException, Query
 
-from rca.config import Settings
+from rca.api.deps import AppSettings, LogFile
 from rca.core import analysis, log_reader
 from rca.core.models import RCARequest, RCAResponse
 
-MISSING_LOG = "Log file not found. Run: uv run python scripts/gen_logs.py"
-
 router = APIRouter()
-
-
-def get_app_settings(request: Request) -> Settings:
-    """The settings this app was created with (see create_app)."""
-    return request.app.state.settings
-
-
-AppSettings = Annotated[Settings, Depends(get_app_settings)]
-
-
-def get_log_file(settings: AppSettings) -> Path:
-    """settings.log_file; 404 if it doesn't exist."""
-    if not settings.log_file.exists():
-        raise HTTPException(404, MISSING_LOG)
-    return settings.log_file
-
-
-LogFile = Annotated[Path, Depends(get_log_file)]
-
-
-async def get_db_session(request: Request) -> AsyncIterator[AsyncSession]:
-    """One session per request, closed afterwards. Routes commit explicitly when they write."""
-    async with request.app.state.session_factory() as session:
-        yield session
-
-
-DbSession = Annotated[AsyncSession, Depends(get_db_session)]
 
 
 @router.get("/health")

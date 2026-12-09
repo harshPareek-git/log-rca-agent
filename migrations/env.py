@@ -26,7 +26,8 @@ target_metadata = Base.metadata
 
 
 def database_url() -> str:
-    return DatabaseSettings().database_url.get_secret_value()
+    # Code calling Alembic (e.g. the test setup) can pass a URL; the CLI uses DATABASE_URL.
+    return config.attributes.get("database_url") or DatabaseSettings().database_url.get_secret_value()
 
 
 def run_migrations_offline() -> None:

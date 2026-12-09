@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 import structlog
 from fastapi import FastAPI
 
+from rca.api.incidents import router as incidents_router
 from rca.api.middleware import request_context
 from rca.api.routes import router
 from rca.config import Settings, get_settings
@@ -38,4 +39,5 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
     app.middleware("http")(request_context)
     app.include_router(router)
+    app.include_router(incidents_router)
     return app

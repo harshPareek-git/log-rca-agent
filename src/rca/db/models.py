@@ -2,20 +2,16 @@
 
 import uuid
 from datetime import datetime
-from enum import StrEnum
 from typing import Any
 
 from sqlalchemy import DateTime, Enum, String, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
+from rca.core.models import IncidentStatus
 from rca.db.base import Base
 
-
-class IncidentStatus(StrEnum):
-    OPEN = "open"
-    INVESTIGATING = "investigating"
-    RESOLVED = "resolved"
+__all__ = ["Incident", "IncidentStatus"]
 
 
 class Incident(Base):

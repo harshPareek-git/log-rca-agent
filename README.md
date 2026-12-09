@@ -87,16 +87,19 @@ src/rca/
 ├── logging_setup.py   configure_logging(): every log line as JSON on stdout (structlog)
 ├── api/               HTTP layer: knows FastAPI, no analysis logic
 │   ├── app.py         the `app` instance that `fastapi dev` serves
+│   ├── deps.py        shared dependencies: AppSettings, LogFile, DbSession
 │   ├── factory.py     create_app(settings=None) + lifespan (DB engine open/close)
+│   ├── incidents.py   /incidents: create, get, list (paginated)
 │   ├── middleware.py  request_id per request: on every log line and in X-Request-ID
-│   └── routes.py      routes; turns core errors into status codes; DbSession dependency
-└── core/              logic: no FastAPI, reusable from scripts, workers, a CLI
-    ├── analysis.py    analyze(): prompt, LLM call, validation, retry
-    ├── log_reader.py  read_window() and search() over the log file
-    ├── llm.py         thin OpenRouter client; the only code that talks to the network
-    └── models.py      Pydantic models for the request, the LLM's reply, and the response
+│   └── routes.py      /health, /logs/search, /rca; turns core errors into status codes
+├── core/              logic: no FastAPI, reusable from scripts, workers, a CLI
+│   ├── analysis.py    analyze(): prompt, LLM call, validation, retry
+│   ├── log_reader.py  read_window() and search() over the log file
+│   ├── llm.py         thin OpenRouter client; the only code that talks to the network
+│   └── models.py      Pydantic models: RCA and incident request/response bodies, IncidentStatus
 └── db/                Postgres: SQLAlchemy 2.0 async
     ├── base.py        declarative Base with a constraint naming convention
+    ├── incidents.py   incident queries: create, get, list with filters (caller commits)
     ├── models.py      ORM tables: Incident
     └── session.py     make_engine(), make_session_factory()
 migrations/            Alembic: env.py (async, reads DATABASE_URL) and versions/
@@ -107,10 +110,12 @@ scripts/
 ├── gen_logs.py        generates a fake log with a DB-timeout incident
 └── first_llm_call.py  RCA-4 one-off: summarize 20 lines with llm.complete()
 tests/
-├── conftest.py        db_session fixture: a transaction rolled back after each test
+├── conftest.py        fresh rca_test database per run (migrated); db_session rolled back per test
 ├── test_api.py        API tests, with the LLM call mocked
 ├── test_config.py     missing key fails fast; the key is never printed
 ├── test_db.py         Incident round trip, JSONB query, CHECK constraint, lifespan
+├── test_incident_queries.py  db/incidents.py: create, get, pagination, filters
+├── test_incidents_api.py     /incidents endpoints: 201/404/422, pagination, filters
 └── test_logging.py    one request's JSON log lines share the X-Request-ID
 ```
 
@@ -271,6 +276,9 @@ To follow one request: `uv run fastapi dev src/rca/api/app.py | grep 521d1e8f`, 
 | GET | `/health` | Health check |
 | GET | `/logs/search?q=&limit=` | Case-insensitive text search over the log (`limit` 1–1000, default 100) |
 | POST | `/rca` | Root cause analysis for `{start, end}` (local times, no timezone, like the log) |
+| POST | `/incidents` | Create an incident; `201` with a `Location` header |
+| GET | `/incidents/{id}` | One incident, including `context_pack`; `404` if unknown |
+| GET | `/incidents?limit=&offset=&service=&status=` | Incidents, newest `started_at` first (`limit` 1–100, default 20) |
 
 `/rca` errors:
 
@@ -279,6 +287,26 @@ To follow one request: `uv run fastapi dev src/rca/api/app.py | grep 521d1e8f`, 
 | 404 | Log file missing, or no log lines in the window |
 | 422 | Bad request (`end` before `start`, timezone given) or more than 300 lines in the window |
 | 502 | The LLM failed or gave no valid answer after 2 attempts |
+
+### Incidents
+
+Needs Postgres running and migrated (see [Database and migrations](#database-and-migrations)).
+
+```bash
+curl -X POST http://127.0.0.1:8000/incidents -H 'Content-Type: application/json' -d '{
+  "title": "Checkout failing: orders DB timeouts", "service": "payment",
+  "started_at": "2026-12-07T14:32:06Z", "context_pack": {"first_error_line": 131}}'
+```
+
+- `title` (1–200 chars), `service` (1–100) and `started_at` are required. `started_at` must
+  include a timezone (`Z` or `+05:30`); it is stored and returned as UTC.
+- `status` is `open` (default), `investigating` or `resolved`. `context_pack` is any JSON object
+  (default `{}`). Unknown fields are rejected with `422`.
+- `id`, `created_at` and `updated_at` are set by the server.
+
+`GET /incidents` returns `{"items": [...], "total": 2, "limit": 20, "offset": 0}`. Items leave
+out `context_pack`; get one incident for that. Next page: `offset + limit`, until
+`offset >= total`. Filter with `service=payment` and/or `status=open`.
 
 ## Sample logs
 
@@ -303,7 +331,9 @@ The tests cover `/health`, `/logs/search`, `/rca`, the settings, request-ID logg
 database. They build the app with their own `Settings` (fake key, no `.env`) and replace
 `llm.complete` with a fake, so they need no network or API key and run in under a second.
 
-The database tests in `test_db.py` need Postgres running and migrated
-(`docker compose -f deploy/docker-compose.yml up -d && uv run alembic upgrade head`). Each runs
-in a transaction that is rolled back, so they leave no rows behind. Without Postgres they are
-skipped with a message saying what to run; `pytest -rs` shows the reasons.
+Database tests need Postgres running (`docker compose -f deploy/docker-compose.yml up -d`). They
+never use your dev database: each run drops and recreates a test database, `<dev db>_test`
+(`rca_test`), and builds it with the real Alembic migrations, so a broken migration fails the
+tests. Each test runs in a transaction that is rolled back. Set `TEST_DATABASE_URL` to use another
+server; its database name must end in `_test`, because it is dropped on every run. Without
+Postgres, database tests are skipped with a message saying what to run (`pytest -rs` shows why).

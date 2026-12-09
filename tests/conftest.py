@@ -1,10 +1,65 @@
-"""Shared fixtures. Database tests need Postgres (deploy/docker-compose.yml) migrated to head;
-without it they are skipped, so the rest of the suite still runs anywhere."""
+"""Shared fixtures.
+
+Database tests run against a separate test database (by default `<dev db>_test`, e.g. rca_test),
+recreated at the start of every test run and built by running the real Alembic migrations.
+Your dev database is never touched. Without a reachable Postgres, database tests are skipped,
+so the rest of the suite still runs anywhere.
+"""
+import asyncio
+import os
+
 import pytest
+from alembic import command
+from alembic.config import Config
 from sqlalchemy import text
+from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
-from rca.config import DatabaseSettings
+from rca.config import PROJECT_ROOT, DatabaseSettings
+
+
+def _test_database_url() -> str:
+    """TEST_DATABASE_URL if set, else the dev DATABASE_URL with `_test` added to the db name."""
+    explicit = os.environ.get("TEST_DATABASE_URL")
+    if explicit:
+        url = make_url(explicit)
+    else:
+        dev = make_url(DatabaseSettings(_env_file=None).database_url.get_secret_value())
+        url = dev.set(database=f"{dev.database}_test")
+    # Guard: this database is dropped on every run, so never let it be a real one.
+    if not url.database.endswith("_test"):
+        raise RuntimeError(f"test database name must end with _test, got {url.database!r}")
+    return url.render_as_string(hide_password=False)
+
+
+async def _recreate_database(test_url: str) -> None:
+    url = make_url(test_url)
+    # Connect to the server's default `postgres` database to drop/create the test one.
+    admin = create_async_engine(url.set(database="postgres"), isolation_level="AUTOCOMMIT",
+                                connect_args={"timeout": 2})
+    try:
+        async with admin.connect() as conn:
+            await conn.execute(text(f'DROP DATABASE IF EXISTS "{url.database}" WITH (FORCE)'))
+            await conn.execute(text(f'CREATE DATABASE "{url.database}"'))
+    finally:
+        await admin.dispose()
+
+
+@pytest.fixture(scope="session")
+def test_database_url():
+    """Once per test run: fresh test database, migrated to head. Sync on purpose: Alembic's
+    env.py calls asyncio.run(), which can't run inside an already-running event loop."""
+    url = _test_database_url()
+    try:
+        asyncio.run(_recreate_database(url))
+    except (OSError, ConnectionError) as e:
+        pytest.skip(f"Postgres not reachable ({e.__class__.__name__}); run: "
+                    "docker compose -f deploy/docker-compose.yml up -d")
+
+    alembic_cfg = Config(toml_file=str(PROJECT_ROOT / "pyproject.toml"))
+    alembic_cfg.attributes["database_url"] = url
+    command.upgrade(alembic_cfg, "head")
+    return url
 
 
 @pytest.fixture
@@ -13,25 +68,12 @@ def anyio_backend():
 
 
 @pytest.fixture
-async def db_session():
-    """A session inside a transaction that is rolled back after the test, so tests can commit
-    freely and still leave the database exactly as they found it."""
-    url = DatabaseSettings(_env_file=None).database_url.get_secret_value()  # DATABASE_URL or default
-    engine = create_async_engine(url, connect_args={"timeout": 2})
-    try:
-        connection = await engine.connect()
-    except (OSError, ConnectionError) as e:
-        await engine.dispose()
-        pytest.skip(f"Postgres not reachable ({e.__class__.__name__}); run: "
-                    "docker compose -f deploy/docker-compose.yml up -d")
-
+async def db_session(test_database_url):
+    """A session inside a transaction that is rolled back after the test, so each test starts
+    from an empty schema even though tests may commit."""
+    engine = create_async_engine(test_database_url)
+    connection = await engine.connect()
     transaction = await connection.begin()
-    if (await connection.execute(text("SELECT to_regclass('incidents')"))).scalar() is None:
-        await transaction.rollback()
-        await connection.close()
-        await engine.dispose()
-        pytest.skip("incidents table missing; run: uv run alembic upgrade head")
-
     # create_savepoint: the session's commit() only releases a savepoint inside our transaction.
     session = AsyncSession(bind=connection, join_transaction_mode="create_savepoint",
                            expire_on_commit=False)
