@@ -4,6 +4,8 @@ Importing this reads settings (env / .env) and fails fast on bad ones, like rca.
 The job code lives in rca.jobs, which tests import instead.
 """
 
+from typing import Any
+
 from arq import func
 from arq.connections import RedisSettings
 
@@ -15,14 +17,14 @@ from rca.logging_setup import configure_logging
 settings = get_settings()
 
 
-async def startup(ctx: dict) -> None:
+async def startup(ctx: dict[str, Any]) -> None:
     """Once per worker process, before it takes jobs: one engine and session factory, shared."""
     configure_logging(settings.log_level)
     ctx["engine"] = make_engine(settings)
     ctx["session_factory"] = make_session_factory(ctx["engine"])
 
 
-async def shutdown(ctx: dict) -> None:
+async def shutdown(ctx: dict[str, Any]) -> None:
     await ctx["engine"].dispose()
 
 

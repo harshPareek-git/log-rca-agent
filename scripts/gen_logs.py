@@ -95,7 +95,8 @@ def main():
     p.add_argument("--incident-at", type=int, default=32, help="minutes after start when the incident begins")
     p.add_argument("--start", type=datetime.fromisoformat, help="e.g. 2026-12-07T14:00:00 (default: --minutes ago)")
     p.add_argument("--seed", type=int, help="same seed + same --start = same file")
-    p.add_argument("--out", default=str(DEFAULT_OUT), help="output file, or - for stdout (default: <repo>/logs/app.log)")
+    p.add_argument("--out", default=str(DEFAULT_OUT),
+                   help="output file, or - for stdout (default: <repo>/logs/app.log)")
     a = p.parse_args()
     if a.lines < 1 or not 0 <= a.incident_at < a.minutes:
         p.error("need --lines >= 1 and 0 <= --incident-at < --minutes")

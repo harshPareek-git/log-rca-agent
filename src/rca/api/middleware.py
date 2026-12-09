@@ -3,9 +3,10 @@
 import re
 import time
 import uuid
+from collections.abc import Awaitable, Callable
 
 import structlog
-from fastapi import Request
+from fastapi import Request, Response
 
 REQUEST_ID_HEADER = "X-Request-ID"
 # Reuse a caller's id (e.g. from a gateway) only if it is short and plain, so it can't inject
@@ -15,7 +16,7 @@ _SAFE_ID = re.compile(r"[A-Za-z0-9._-]{1,64}")
 logger = structlog.get_logger(__name__)
 
 
-async def request_context(request: Request, call_next):
+async def request_context(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
     incoming = request.headers.get(REQUEST_ID_HEADER, "")
     request_id = incoming if _SAFE_ID.fullmatch(incoming) else uuid.uuid4().hex
 
@@ -38,5 +39,5 @@ async def request_context(request: Request, call_next):
     return response
 
 
-def _ms_since(started):
+def _ms_since(started: float) -> float:
     return round((time.perf_counter() - started) * 1000, 1)

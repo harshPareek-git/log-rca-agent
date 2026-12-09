@@ -20,7 +20,8 @@ MISSING_LOG = "Log file not found. Run: uv run python scripts/gen_logs.py"
 
 def get_app_settings(request: Request) -> Settings:
     """The settings this app was created with (see create_app)."""
-    return request.app.state.settings
+    settings: Settings = request.app.state.settings  # app.state is untyped; name the type here
+    return settings
 
 
 AppSettings = Annotated[Settings, Depends(get_app_settings)]
@@ -60,7 +61,8 @@ async def get_job_queue(request: Request) -> ArqRedis:
                 state.job_queue = await create_pool(redis_settings, default_queue_name=QUEUE_NAME)
             except (OSError, RedisError) as e:
                 raise HTTPException(503, f"job queue unavailable: {e.__class__.__name__}") from e
-    return state.job_queue
+    queue: ArqRedis = state.job_queue
+    return queue
 
 
 JobQueue = Annotated[ArqRedis, Depends(get_job_queue)]

@@ -1,4 +1,5 @@
 from datetime import datetime
+from pathlib import Path
 
 from rca.config import LOG_FILE
 from rca.core.models import EvidenceLine
@@ -10,7 +11,7 @@ class WindowTooLarge(Exception):
     pass
 
 
-def parse_timestamp(line):
+def parse_timestamp(line: str) -> datetime | None:
     """The timestamp at the start of a log line, or None for continuation lines (tracebacks)."""
     try:
         return datetime.fromisoformat(line[:19])
@@ -18,7 +19,7 @@ def parse_timestamp(line):
         return None
 
 
-def search(query, path=LOG_FILE, limit=100):
+def search(query: str, path: Path = LOG_FILE, limit: int = 100) -> list[EvidenceLine]:
     """Lines containing query (case-insensitive), numbered from 1 like the file; at most limit."""
     needle = query.lower()
     matches = []
@@ -31,7 +32,9 @@ def search(query, path=LOG_FILE, limit=100):
     return matches
 
 
-def read_window(start, end, path=LOG_FILE, max_lines=MAX_WINDOW_LINES):
+def read_window(
+    start: datetime, end: datetime, path: Path = LOG_FILE, max_lines: int = MAX_WINDOW_LINES
+) -> list[EvidenceLine]:
     """Lines with start <= timestamp <= end, numbered from 1 like the file.
 
     Traceback lines have no timestamp, so they take the timestamp of the entry above them

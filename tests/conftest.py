@@ -18,6 +18,19 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from rca.config import PROJECT_ROOT, DatabaseSettings
 
 
+def skip_or_fail(reason: str) -> None:
+    """Skip locally when Postgres/Redis aren't running; fail in CI (GitHub sets CI=true), where
+    they always should be, so a broken setup can't pass as a green run of skipped tests."""
+    if os.environ.get("CI"):
+        pytest.fail(reason, pytrace=False)
+    pytest.skip(reason)
+
+
+@pytest.fixture
+def require_service():
+    return skip_or_fail
+
+
 def _test_database_url() -> str:
     """TEST_DATABASE_URL if set, else the dev DATABASE_URL with `_test` added to the db name."""
     explicit = os.environ.get("TEST_DATABASE_URL")
@@ -53,8 +66,8 @@ def test_database_url():
     try:
         asyncio.run(_recreate_database(url))
     except (OSError, ConnectionError) as e:
-        pytest.skip(f"Postgres not reachable ({e.__class__.__name__}); run: "
-                    "docker compose -f deploy/docker-compose.yml up -d")
+        skip_or_fail(f"Postgres not reachable ({e.__class__.__name__}); run: "
+                     "docker compose -f deploy/docker-compose.yml up -d")
 
     alembic_cfg = Config(toml_file=str(PROJECT_ROOT / "pyproject.toml"))
     alembic_cfg.attributes["database_url"] = url

@@ -18,6 +18,7 @@ from rca.core.models import (
     InvestigationRequested,
 )
 from rca.db import incidents as incident_queries
+from rca.db.models import Incident
 from rca.jobs import INVESTIGATE, investigation_job_id
 
 router = APIRouter(prefix="/incidents", tags=["incidents"])
@@ -27,7 +28,7 @@ logger = structlog.get_logger(__name__)
 
 
 @router.post("", response_model=IncidentOut, status_code=status.HTTP_201_CREATED)
-async def create_incident(body: IncidentCreate, session: DbSession, response: Response):
+async def create_incident(body: IncidentCreate, session: DbSession, response: Response) -> Incident:
     incident = await incident_queries.create_incident(session, body)
     await session.commit()
     response.headers["Location"] = f"/incidents/{incident.id}"  # where the new resource lives
@@ -35,7 +36,7 @@ async def create_incident(body: IncidentCreate, session: DbSession, response: Re
 
 
 @router.get("/{incident_id}", response_model=IncidentOut)
-async def get_incident(incident_id: uuid.UUID, session: DbSession):
+async def get_incident(incident_id: uuid.UUID, session: DbSession) -> Incident:
     # incident_id: uuid.UUID makes a malformed id a 422 before any query runs.
     incident = await incident_queries.get_incident(session, incident_id)
     if incident is None:
@@ -50,7 +51,7 @@ async def list_incidents(
     offset: Annotated[int, Query(ge=0, description="Incidents to skip")] = 0,
     service: Annotated[str | None, Query(max_length=100)] = None,
     status_: Annotated[IncidentStatus | None, Query(alias="status")] = None,
-):
+) -> IncidentPage:
     """Newest started_at first. Next page: offset + limit, until offset >= total."""
     items, total = await incident_queries.list_incidents(
         session, limit=limit, offset=offset, service=service, status=status_
@@ -67,7 +68,7 @@ async def list_incidents(
     responses={200: {"model": InvestigationRequested, "description": "Already queued, running or done"}},
 )
 async def investigate_incident(incident_id: uuid.UUID, session: DbSession, queue: JobQueue,
-                               response: Response):
+                               response: Response) -> InvestigationRequested:
     """Start a background investigation. Safe to call repeatedly: while one is queued or
     running, or once it is done, this changes nothing and returns 200. A failed one is retried."""
     incident, previous, started = await incident_queries.request_investigation(session, incident_id)

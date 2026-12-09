@@ -154,13 +154,13 @@ async def test_job_failure_marks_failed(db_session, test_session_factory, incide
 # --- A real worker -----------------------------------------------------------------------------
 
 @pytest.fixture
-async def redis_pool():
+async def redis_pool(require_service):
     queue_name = f"rca:test:{uuid.uuid4().hex}"  # private queue: a running dev worker won't take these jobs
     try:
         pool = await create_pool(RedisSettings(conn_retries=0), default_queue_name=queue_name)
     except (OSError, RedisConnectionError) as e:
-        pytest.skip(f"Redis not reachable ({e.__class__.__name__}); run: "
-                    "docker compose -f deploy/docker-compose.yml up -d")
+        require_service(f"Redis not reachable ({e.__class__.__name__}); run: "
+                        "docker compose -f deploy/docker-compose.yml up -d")
     try:
         yield pool, queue_name
     finally:

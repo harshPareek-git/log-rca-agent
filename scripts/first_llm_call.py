@@ -10,7 +10,8 @@ from rca.config import ConfigError, get_settings
 from rca.core import llm
 
 SYSTEM_PROMPT = (
-    "You are an SRE reviewing application logs. Summarize what happened in 3-5 short bullet points (under 150 words total): "
+    "You are an SRE reviewing application logs. "
+    "Summarize what happened in 3-5 short bullet points (under 150 words total): "
     "what failed, when it started, which services were affected, and the most likely cause. "
     "Use only what is in the logs; say so if something is unclear."
 )

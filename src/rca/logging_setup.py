@@ -10,11 +10,13 @@ line logged in the same request, including lines from stdlib loggers.
 
 import logging
 import sys
+from typing import TextIO
 
 import structlog
+from structlog.typing import Processor
 
 # Run on every line, whether it came from structlog or from a stdlib logger.
-SHARED_PROCESSORS = [
+SHARED_PROCESSORS: list[Processor] = [
     structlog.contextvars.merge_contextvars,  # adds request_id and anything else bound per request
     structlog.stdlib.add_log_level,
     structlog.stdlib.add_logger_name,
@@ -22,15 +24,15 @@ SHARED_PROCESSORS = [
 ]
 
 
-class _StdoutHandler(logging.StreamHandler):
+class _StdoutHandler(logging.StreamHandler[TextIO]):
     """Writes to whatever sys.stdout is *now*, so pytest's capture (capsys) sees the lines."""
 
     @property
-    def stream(self):
+    def stream(self) -> TextIO:
         return sys.stdout
 
     @stream.setter
-    def stream(self, _):
+    def stream(self, _: TextIO) -> None:
         pass
 
 
