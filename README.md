@@ -93,6 +93,8 @@ src/rca/
 │   ├── incidents.py   /incidents: create, get, list (paginated)
 │   ├── middleware.py  request_id per request: on every log line and in X-Request-ID
 │   └── routes.py      /health, /logs/search, /rca; turns core errors into status codes
+├── code/              reading source code
+│   └── outline.py     functions/classes/methods with line ranges (ast)
 ├── core/              logic: no FastAPI, reusable from scripts, workers, a CLI
 │   ├── analysis.py    analyze(): prompt, LLM call, validation, retry
 │   ├── log_reader.py  read_window() and search() over the log file
@@ -338,6 +340,29 @@ Redis is down the endpoint returns `503` and leaves the status as it was, so you
 -> payment) for the agent to investigate. Tag `shop-v1` works; tag `shop-v2` contains a change
 that makes every checkout fail with errors and tracebacks in its log. See its README to run
 either version.
+
+## Code outline
+
+`rca.code.outline` uses Python's `ast` module to list the module-level functions, classes and
+methods in a file or directory, with their first and last lines:
+
+```bash
+uv run python -m rca.code.outline samples/shop
+```
+
+```
+samples/shop/app.py
+     26-35    function       setup_logging
+     48-49    class          PaymentDeclined
+     ...
+    120-122   function       health
+    125-137   function       checkout
+```
+
+- The start line includes decorators (`health` starts at its `@app.get` line).
+- Functions defined inside other functions are not listed; their parent's range covers them.
+- Files with syntax errors are reported, the rest are still processed, and the exit code is 1.
+- `__pycache__` and hidden directories (such as `.venv`) are skipped.
 
 ## Sample logs
 
