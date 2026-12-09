@@ -5,9 +5,10 @@ import re
 
 from pydantic import ValidationError
 
-import llm
-from log_reader import read_window
-from models import LLMVerdict, RCAResponse
+from rca.config import LOG_FILE
+from rca.core import llm
+from rca.core.log_reader import read_window
+from rca.core.models import LLMVerdict, RCAResponse
 
 logger = logging.getLogger(__name__)
 MAX_ATTEMPTS = 2  # first try + one retry with the validation error fed back
@@ -54,12 +55,12 @@ def parse_verdict(text, lines_by_no):
     return RCAResponse(root_cause=verdict.root_cause, evidence_lines=evidence, confidence=verdict.confidence)
 
 
-def analyze(start, end):
-    """RCA for the log lines between start and end.
+def analyze(start, end, path=LOG_FILE):
+    """RCA for the log lines between start and end in the log at path.
 
     Raises NoLogsInWindow, log_reader.WindowTooLarge, or RCAFailed.
     """
-    lines = read_window(start, end)
+    lines = read_window(start, end, path=path)
     if not lines:
         raise NoLogsInWindow(f"no log lines between {start} and {end}")
 

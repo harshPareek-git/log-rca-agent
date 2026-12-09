@@ -1,10 +1,10 @@
 """API tests against the committed seed-42 fixture logs/app.log (first ERROR is line 131)."""
 from fastapi.testclient import TestClient
 
-import llm
-from main import app
+from rca.api.app import create_app
+from rca.core import llm
 
-client = TestClient(app)
+client = TestClient(create_app())
 
 
 def test_health():

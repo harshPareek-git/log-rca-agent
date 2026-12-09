@@ -1,9 +1,8 @@
 from datetime import datetime
-from pathlib import Path
 
-from models import EvidenceLine
+from rca.config import LOG_FILE
+from rca.core.models import EvidenceLine
 
-LOG_FILE = Path(__file__).resolve().parent / "logs" / "app.log"
 MAX_WINDOW_LINES = 300  # keeps the prompt small; a wider window must be narrowed by the caller
 
 
@@ -17,6 +16,19 @@ def parse_timestamp(line):
         return datetime.fromisoformat(line[:19])
     except ValueError:
         return None
+
+
+def search(query, path=LOG_FILE, limit=100):
+    """Lines containing query (case-insensitive), numbered from 1 like the file; at most limit."""
+    needle = query.lower()
+    matches = []
+    with open(path) as f:
+        for line_no, line in enumerate(f, start=1):
+            if needle in line.lower():
+                matches.append(EvidenceLine(line_no=line_no, text=line.rstrip("\n")))
+                if len(matches) == limit:
+                    break
+    return matches
 
 
 def read_window(start, end, path=LOG_FILE, max_lines=MAX_WINDOW_LINES):

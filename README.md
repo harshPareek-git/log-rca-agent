@@ -10,12 +10,18 @@ the root cause, the log lines that prove it, and a confidence score.
 flowchart LR
     client([Client / curl / Swagger UI])
 
-    subgraph service["FastAPI service"]
-        main["main.py<br/>routes + error → status"]
-        models["models.py<br/>Pydantic models"]
-        rca["rca.py<br/>prompt · validate · retry"]
-        reader["log_reader.py<br/>read_window()"]
-        llm["llm.py<br/>complete()"]
+    subgraph pkg["src/rca package"]
+        subgraph api["api/ (HTTP layer)"]
+            app["app.py<br/>create_app()"]
+            routes["routes.py<br/>routes + error → status"]
+        end
+        subgraph core["core/ (no web code)"]
+            analysis["analysis.py<br/>prompt · validate · retry"]
+            reader["log_reader.py<br/>read_window() · search()"]
+            llm["llm.py<br/>complete()"]
+            models["models.py<br/>Pydantic models"]
+        end
+        config["config.py<br/>paths"]
     end
 
     logfile[("logs/app.log")]
@@ -23,16 +29,18 @@ flowchart LR
     gen["scripts/gen_logs.py"]
     tests["tests/test_api.py"]
 
-    client -- "GET /health<br/>GET /logs/search<br/>POST /rca" --> main
-    main -. validates with .-> models
-    main -- "/logs/search" --> logfile
-    main -- "/rca" --> rca
-    rca --> reader
+    client -- "GET /health<br/>GET /logs/search<br/>POST /rca" --> app
+    app -- includes --> routes
+    routes -. validates with .-> models
+    routes -- "/logs/search" --> reader
+    routes -- "/rca" --> analysis
+    analysis --> reader
     reader --> logfile
-    rca --> llm
+    analysis --> llm
     llm -- "HTTPS, OPENROUTER_API_KEY" --> openrouter
+    config -. "LOG_FILE, ENV_FILE" .-> app
     gen -- writes --> logfile
-    tests -- TestClient --> main
+    tests -- "TestClient(create_app())" --> app
     tests -. "mocks llm.complete" .-> llm
 ```
 
@@ -43,33 +51,46 @@ flowchart LR
                      │
                      ▼
 ┌──────────────────────────────────────────┐
-│ main.py  (FastAPI)                       │
+│ api/routes.py  (FastAPI)                 │
 │   validates the request (models.py),     │
+│   checks the log file exists,            │
 │   maps errors to 404 / 422 / 502         │
 └────────────────────┬─────────────────────┘
                      ▼
 ┌──────────────────────────────────────────┐      ┌──────────────────┐
-│ rca.py   analyze(start, end)             │─────▶│ log_reader.py    │
+│ core/analysis.py  analyze(start, end)    │─────▶│ core/log_reader  │
 │   1. read the window ────────────────────┼──────│ read_window()    │◀── logs/app.log
 │   2. number each line  "131| ..."        │      │ (≤300 lines)     │
 │   3. ask the LLM for JSON                │      └──────────────────┘
 │   4. validate it (Pydantic)              │      ┌──────────────────┐
-│   5. map line numbers → real log lines   │─────▶│ llm.py           │──▶ OpenRouter
+│   5. map line numbers → real log lines   │─────▶│ core/llm.py      │──▶ OpenRouter
 │   retry once with the error if invalid   │      │ complete()       │    (OpenAI SDK)
 └────────────────────┬─────────────────────┘      └──────────────────┘
                      ▼
      {root_cause, evidence_lines, confidence}
 ```
 
-| File | Role |
-|------|------|
-| `main.py` | HTTP layer: routes, request validation, error → status code |
-| `models.py` | Pydantic models for the request, the LLM's reply, and the response |
-| `log_reader.py` | Reads the lines inside a time window from `logs/app.log` |
-| `rca.py` | The analysis: builds the prompt, calls the LLM, validates and retries |
-| `llm.py` | Thin OpenRouter client; the only file that talks to the network |
-| `scripts/gen_logs.py` | Generates a fake log with a DB-timeout incident |
-| `tests/test_api.py` | API tests, with the LLM call mocked |
+### Layout
+
+```
+src/rca/
+├── config.py          project paths (.env, logs/app.log)
+├── api/               HTTP layer: knows FastAPI, no analysis logic
+│   ├── app.py         create_app(log_file=...) factory + the `app` instance
+│   └── routes.py      routes; turns core errors into status codes
+└── core/              logic: no FastAPI, reusable from scripts, workers, a CLI
+    ├── analysis.py    analyze(): prompt, LLM call, validation, retry
+    ├── log_reader.py  read_window() and search() over the log file
+    ├── llm.py         thin OpenRouter client; the only code that talks to the network
+    └── models.py      Pydantic models for the request, the LLM's reply, and the response
+scripts/
+├── gen_logs.py        generates a fake log with a DB-timeout incident
+└── first_llm_call.py  RCA-4 one-off: summarize 20 lines with llm.complete()
+tests/test_api.py      API tests, with the LLM call mocked
+```
+
+`create_app()` builds a fresh app each call, so tests (or a future worker) can pass their own
+settings, such as a different `log_file`, instead of patching globals.
 
 ### Design decisions
 
@@ -106,7 +127,7 @@ which routes to a random free model).
 ## Run
 
 ```bash
-uv run fastapi dev main.py
+uv run fastapi dev src/rca/api/app.py
 ```
 
 The API runs at http://127.0.0.1:8000, with interactive docs at http://127.0.0.1:8000/docs.

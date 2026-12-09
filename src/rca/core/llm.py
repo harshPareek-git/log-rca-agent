@@ -3,12 +3,12 @@
 import os
 from dataclasses import dataclass
 from functools import lru_cache
-from pathlib import Path
 
 from dotenv import load_dotenv
 from openai import OpenAI, OpenAIError
 
-ROOT = Path(__file__).resolve().parent
+from rca.config import ENV_FILE
+
 OPENROUTER_URL = "https://openrouter.ai/api/v1"
 # Override in .env with LLM_MODEL=..., e.g. anthropic/claude-opus-5.5 (paid).
 # openrouter/free picks a free model per request; many are reasoning models that think first.
@@ -29,7 +29,7 @@ class LLMReply:
 
 @lru_cache
 def _client():
-    load_dotenv(ROOT / ".env")
+    load_dotenv(ENV_FILE)
     api_key = os.environ.get("OPENROUTER_API_KEY")
     if not api_key:
         raise LLMError("OPENROUTER_API_KEY is not set. Add it to .env or export it.")
