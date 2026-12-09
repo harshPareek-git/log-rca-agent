@@ -93,8 +93,11 @@ src/rca/
 │   ├── incidents.py   /incidents: create, get, list (paginated)
 │   ├── middleware.py  request_id per request: on every log line and in X-Request-ID
 │   └── routes.py      /health, /logs/search, /rca; turns core errors into status codes
-├── code/              reading source code
-│   └── outline.py     functions/classes/methods with line ranges (ast)
+├── code/              reading source code into a graph (no database code here)
+│   ├── outline.py     functions/classes/methods with line ranges (ast)
+│   ├── indexer.py     index_repo(): a repo's files -> module/class/function node records
+│   ├── index_cli.py   `python -m rca.code.index_cli <path>`: index into Postgres
+│   └── kinds.py       NodeKind, EdgeKind
 ├── core/              logic: no FastAPI, reusable from scripts, workers, a CLI
 │   ├── analysis.py    analyze(): prompt, LLM call, validation, retry
 │   ├── log_reader.py  read_window() and search() over the log file
@@ -102,8 +105,9 @@ src/rca/
 │   └── models.py      Pydantic models: RCA and incident request/response bodies, IncidentStatus
 └── db/                Postgres: SQLAlchemy 2.0 async
     ├── base.py        declarative Base with a constraint naming convention
+    ├── graph.py       store_nodes(): upsert a repo's nodes, delete stale ones (caller commits)
     ├── incidents.py   incident queries: create, get, list with filters (caller commits)
-    ├── models.py      ORM tables: Incident
+    ├── models.py      ORM tables: Incident, Node, Edge
     └── session.py     make_engine(), make_session_factory()
 migrations/            Alembic: env.py (async, reads DATABASE_URL) and versions/
 alembic.ini            Alembic logging only; the rest is [tool.alembic] in pyproject.toml
@@ -118,10 +122,13 @@ tests/
 ├── test_api.py        API tests, with the LLM call mocked
 ├── test_config.py     missing key fails fast; the key is never printed
 ├── test_db.py         Incident round trip, JSONB query, CHECK constraint, lifespan
+├── test_graph_store.py       db/graph.py: re-index adds nothing, updates in place, deletes stale
 ├── test_incident_queries.py  db/incidents.py: create, get, pagination, filters
 ├── test_incidents_api.py     /incidents endpoints: 201/404/422, pagination, filters
+├── test_indexer.py    qualified names, redefinitions, unparseable files, samples/shop
 ├── test_investigations.py    /investigate rules, the job, a real arq worker (burst mode)
-└── test_logging.py    one request's JSON log lines share the X-Request-ID
+├── test_logging.py    one request's JSON log lines share the X-Request-ID
+└── test_outline.py    ast outline: methods, async, decorators, nested classes
 ```
 
 `create_app()` builds a fresh app each call, so tests (or a future worker) can pass their own
@@ -363,6 +370,37 @@ samples/shop/app.py
 - Functions defined inside other functions are not listed; their parent's range covers them.
 - Files with syntax errors are reported, the rest are still processed, and the exit code is 1.
 - `__pycache__` and hidden directories (such as `.venv`) are skipped.
+
+## Code graph
+
+The agent will answer "which code produced this log line, and what does it touch?" from a graph
+of the code stored in Postgres:
+
+- `nodes`: one row per module, class or function at one commit (`repo`, `sha`, `kind`,
+  `qualname` such as `app.Cart.add`, `path`, `start_line`, `end_line`, `attrs` JSONB).
+  Methods are `function` nodes with `attrs.method = true`.
+- `edges`: `src` -> `dst` with a `kind` (`contains`, `imports`, `calls`) and a `confidence`
+  between 0 and 1. Deleting a node deletes its edges. (Edges are filled in by later steps.)
+
+Index a directory (the sha is the git HEAD unless `--sha` is given):
+
+```bash
+uv run python -m rca.code.index_cli samples/shop --repo shop
+# indexed shop@67aedb9281b0: 13 nodes (13 new, 0 updated, 0 unchanged, 0 deleted)
+uv run python -m rca.code.index_cli samples/shop --repo shop
+# indexed shop@67aedb9281b0: 13 nodes (0 new, 0 updated, 13 unchanged, 0 deleted)
+```
+
+Re-indexing is safe: `(repo, sha, kind, qualname)` is unique, rows are upserted with
+`INSERT ... ON CONFLICT DO UPDATE` (identical rows are not rewritten, changed ones keep their
+id), and nodes whose code is gone are deleted. A name defined twice in one module (a property
+and its setter) is stored as `name` and `name#2`; a file that doesn't parse still gets its
+module node, with the error in `attrs.parse_error`.
+
+```sql
+SELECT qualname, path, start_line, end_line
+FROM nodes WHERE repo = 'shop' AND kind = 'function' ORDER BY path, start_line;
+```
 
 ## Sample logs
 

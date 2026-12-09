@@ -71,12 +71,21 @@ def outline_file(path: Path) -> list[Symbol]:
     return outline_source(path.read_text(encoding="utf-8"), filename=str(path))
 
 
+SKIP_DIRS = frozenset({"__pycache__", "node_modules", "site-packages", "venv"})
+
+
 def iter_python_files(root: Path) -> Iterator[Path]:
+    """Yield .py files under root in sorted order, skipping hidden, cache and venv directories.
+
+    Only the part of each path below root is checked, so a root that itself sits inside a
+    hidden directory (e.g. ~/.cache/repo) still works.
+    """
     if root.is_file():
         yield root
         return
     for path in sorted(root.rglob("*.py")):
-        if not any(part.startswith(".") or part == "__pycache__" for part in path.parts):
+        dirs = path.relative_to(root).parts[:-1]
+        if not any(d.startswith(".") or d in SKIP_DIRS for d in dirs):
             yield path
 
 
