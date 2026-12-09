@@ -1,0 +1,58 @@
+# Lint, type-check and test on every push to main and every pull request.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read  # this workflow only reads the code
+
+concurrency:
+  # A new push to the same branch/PR cancels the run that's still going for the old commit.
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    # Same images as deploy/docker-compose.yml, so the database and worker tests run here too.
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: rca
+          POSTGRES_PASSWORD: rca  # throwaway CI database, not a real secret
+          POSTGRES_DB: rca
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U rca -d rca"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+      redis:
+        image: redis:8-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.4.2  # this action publishes only full version tags, no "v10"
+        with:
+          enable-cache: true  # cache downloaded packages between runs, keyed on uv.lock
+
+      - name: Install
+        run: uv sync --locked  # fails if uv.lock is out of date with pyproject.toml
+
+      - name: Lint (ruff)
+        run: uv run ruff check --output-format=github .  # findings show inline on the PR diff
+
+      - name: Type-check (mypy --strict)
+        run: uv run mypy --strict src
+
+      - name: Test (pytest)
+        run: uv run pytest -v -rs

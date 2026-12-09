@@ -15,7 +15,7 @@ class RCARequest(BaseModel):
     end: datetime
 
     @model_validator(mode="after")
-    def check_window(self):
+    def check_window(self) -> "RCARequest":
         if self.start.tzinfo or self.end.tzinfo:
             raise ValueError("use local times without a timezone, like the log, e.g. 2026-12-07T14:30:00")
         if self.end <= self.start:

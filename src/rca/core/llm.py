@@ -27,7 +27,7 @@ def _client(api_key: str) -> OpenAI:
     return OpenAI(base_url=OPENROUTER_URL, api_key=api_key, timeout=90)
 
 
-def complete(system, user, settings: Settings | None = None, max_tokens=4096):
+def complete(system: str, user: str, settings: Settings | None = None, max_tokens: int = 4096) -> LLMReply:
     """Send one system + user message, return the reply. Raises LLMError on any failure.
 
     settings defaults to get_settings() (env / .env); the API passes the app's own settings.

@@ -7,8 +7,10 @@ job_id and job_try for each job.
 
 import asyncio
 import uuid
+from typing import Any
 
 import structlog
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from rca.core.models import IncidentStatus, InvestigationStatus
 from rca.db.models import Incident
@@ -26,7 +28,7 @@ def investigation_job_id(incident_id: uuid.UUID | str) -> str:
     return f"investigate:{incident_id}"
 
 
-async def investigate_incident(ctx: dict, incident_id: str, request_id: str | None = None) -> str:
+async def investigate_incident(ctx: dict[str, Any], incident_id: str, request_id: str | None = None) -> str:
     # Like request_id in the API: every log line from this job carries these.
     structlog.contextvars.clear_contextvars()
     structlog.contextvars.bind_contextvars(
@@ -62,7 +64,9 @@ async def investigate_incident(ctx: dict, incident_id: str, request_id: str | No
     return "done"
 
 
-async def _set_investigation_status(session_factory, incident_id: str, status: InvestigationStatus):
+async def _set_investigation_status(
+    session_factory: async_sessionmaker[AsyncSession], incident_id: str, status: InvestigationStatus
+) -> None:
     async with session_factory() as session:
         incident = await session.get(Incident, uuid.UUID(incident_id))
         if incident is not None:

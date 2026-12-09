@@ -2,6 +2,7 @@
 
 import uuid
 from datetime import datetime
+from enum import StrEnum
 from typing import Any
 
 from sqlalchemy import DateTime, Enum, String, func
@@ -14,7 +15,7 @@ from rca.db.base import Base
 __all__ = ["Incident", "IncidentStatus", "InvestigationStatus"]
 
 
-def _text_enum(enum_cls, name):
+def _text_enum(enum_cls: type[StrEnum], name: str) -> Enum:
     """An enum stored as text + a CHECK constraint, not a native Postgres ENUM type: native enums
     need extra migration steps to add a value and are left behind when the table is dropped."""
     return Enum(

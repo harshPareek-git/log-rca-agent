@@ -2,6 +2,7 @@
 
 import re
 import time
+from datetime import datetime
 
 import structlog
 from pydantic import ValidationError
@@ -9,7 +10,7 @@ from pydantic import ValidationError
 from rca.config import Settings, get_settings
 from rca.core import llm
 from rca.core.log_reader import read_window
-from rca.core.models import LLMVerdict, RCAResponse
+from rca.core.models import EvidenceLine, LLMVerdict, RCAResponse
 
 logger = structlog.get_logger(__name__)
 MAX_ATTEMPTS = 2  # first try + one retry with the validation error fed back
@@ -26,7 +27,7 @@ Rules:
   Include the first error, and the traceback lines that show where it failed if there is one.
 - confidence: 0.9 or more only if the logs show the cause directly (e.g. a traceback);
   0.5 to 0.8 for a strong inference; below 0.5 if the logs are ambiguous.
-- If these lines show no incident, say so in root_cause and give a low confidence."""
+- If these lines show no incident, say so in root_cause and give a low confidence."""  # noqa: E501  (prompt text: reflowing it would change what the model reads)
 
 
 class NoLogsInWindow(Exception):
@@ -37,7 +38,7 @@ class RCAFailed(Exception):
     """The LLM did not produce a valid answer within MAX_ATTEMPTS."""
 
 
-def extract_json(text):
+def extract_json(text: str) -> str:
     """Pull the JSON object out of a reply that may have code fences, <think> blocks or chatter."""
     text = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL)
     start, end = text.find("{"), text.rfind("}")
@@ -46,7 +47,7 @@ def extract_json(text):
     return text[start:end + 1]
 
 
-def parse_verdict(text, lines_by_no):
+def parse_verdict(text: str, lines_by_no: dict[int, EvidenceLine]) -> RCAResponse:
     """Validate the reply and swap line numbers for the real log lines. Raises ValueError if invalid."""
     verdict = LLMVerdict.model_validate_json(extract_json(text))
     # dict.fromkeys drops duplicates but keeps order; unknown numbers are dropped, not trusted
@@ -56,7 +57,7 @@ def parse_verdict(text, lines_by_no):
     return RCAResponse(root_cause=verdict.root_cause, evidence_lines=evidence, confidence=verdict.confidence)
 
 
-def analyze(start, end, settings: Settings | None = None):
+def analyze(start: datetime, end: datetime, settings: Settings | None = None) -> RCAResponse:
     """RCA for the log lines between start and end in settings.log_file.
 
     settings defaults to get_settings() (env / .env); the API passes the app's own settings.
@@ -111,5 +112,5 @@ def analyze(start, end, settings: Settings | None = None):
     raise RCAFailed(f"no valid answer after {MAX_ATTEMPTS} attempts; last error: {error}")
 
 
-def _ms_since(started):
+def _ms_since(started: float) -> float:
     return round((time.perf_counter() - started) * 1000, 1)
