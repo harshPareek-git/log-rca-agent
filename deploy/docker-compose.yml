@@ -1,0 +1,48 @@
+# Local Postgres (with pgvector) and Redis for development.
+#   docker compose -f deploy/docker-compose.yml up -d     # start; wait for "healthy" in `ps`
+#   docker compose -f deploy/docker-compose.yml ps
+#   docker compose -f deploy/docker-compose.yml down      # stop; add -v to also delete the data
+#
+# Credentials default to rca/rca for local use. Override with POSTGRES_USER / POSTGRES_PASSWORD /
+# POSTGRES_DB in your shell or in deploy/.env (gitignored). Ports bind to 127.0.0.1 only, so
+# nothing on your network can reach them.
+name: rca
+
+services:
+  postgres:
+    # pg17: the pg18 images moved the data directory, which changes the volume path below.
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-rca}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-rca}
+      POSTGRES_DB: ${POSTGRES_DB:-rca}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data  # named volume: data survives `down` and container rebuilds
+    healthcheck:
+      # $$ escapes $ for compose, so the variables are expanded inside the container.
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+    restart: unless-stopped
+
+  redis:
+    image: redis:8-alpine
+    command: ["redis-server", "--appendonly", "yes"]  # write to disk, so the queue survives restarts
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  redisdata:

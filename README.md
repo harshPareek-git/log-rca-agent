@@ -94,6 +94,8 @@ src/rca/
     ├── log_reader.py  read_window() and search() over the log file
     ├── llm.py         thin OpenRouter client; the only code that talks to the network
     └── models.py      Pydantic models for the request, the LLM's reply, and the response
+deploy/
+└── docker-compose.yml local Postgres (pgvector) + Redis, with volumes and healthchecks
 scripts/
 ├── gen_logs.py        generates a fake log with a DB-timeout incident
 └── first_llm_call.py  RCA-4 one-off: summarize 20 lines with llm.complete()
@@ -127,6 +129,30 @@ tests/
 - Python 3.12+
 - [uv](https://docs.astral.sh/uv/)
 - An [OpenRouter](https://openrouter.ai) API key (free models work)
+- Docker with Compose (Docker Desktop, or Colima + `docker-compose`), for Postgres and Redis.
+  The current API doesn't use them yet.
+
+## Local services (Postgres + Redis)
+
+```bash
+docker compose -f deploy/docker-compose.yml up -d    # start in the background
+docker compose -f deploy/docker-compose.yml ps       # wait until both show (healthy)
+docker compose -f deploy/docker-compose.yml down     # stop; data is kept (add -v to delete it)
+```
+
+| Service | Image | Address | Notes |
+|---------|-------|---------|-------|
+| Postgres 17 | `pgvector/pgvector:pg17` | `127.0.0.1:5432`, user/password/db `rca` | pgvector available: `CREATE EXTENSION vector;` |
+| Redis 8 | `redis:8-alpine` | `127.0.0.1:6379` | append-only file on, so data survives restarts |
+
+Data lives in the named volumes `rca_pgdata` and `rca_redisdata`. Both ports bind to localhost
+only. To change the credentials or ports, set `POSTGRES_USER`, `POSTGRES_PASSWORD`,
+`POSTGRES_DB`, `POSTGRES_PORT` or `REDIS_PORT` in your shell or in `deploy/.env` (gitignored).
+
+```bash
+docker compose -f deploy/docker-compose.yml exec postgres psql -U rca -d rca   # SQL shell
+docker compose -f deploy/docker-compose.yml exec redis redis-cli               # Redis shell
+```
 
 ## Setup
 
