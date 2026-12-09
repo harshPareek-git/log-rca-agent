@@ -105,6 +105,7 @@ src/rca/
     └── session.py     make_engine(), make_session_factory()
 migrations/            Alembic: env.py (async, reads DATABASE_URL) and versions/
 alembic.ini            Alembic logging only; the rest is [tool.alembic] in pyproject.toml
+samples/shop/           sample service for the agent to investigate (tags shop-v1 good, shop-v2 broken)
 deploy/
 └── docker-compose.yml local Postgres (pgvector) + Redis, with volumes and healthchecks
 scripts/
@@ -330,6 +331,13 @@ It is safe to call repeatedly (idempotent):
 Postgres decides this with a single `UPDATE ... WHERE`, so two requests at the same moment can't
 both start one, and arq refuses a second job with the same id (`investigate:<incident id>`). If
 Redis is down the endpoint returns `503` and leaves the status as it was, so you can retry.
+
+## Sample shop service
+
+[`samples/shop/`](samples/shop/README.md) is a small separate FastAPI app (checkout -> inventory
+-> payment) for the agent to investigate. Tag `shop-v1` works; tag `shop-v2` contains a change
+that makes every checkout fail with errors and tracebacks in its log. See its README to run
+either version.
 
 ## Sample logs
 
