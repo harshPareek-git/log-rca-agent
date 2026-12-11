@@ -212,14 +212,20 @@ SHOP_VERSION=v1 docker compose -f deploy/docker-compose.yml --profile observabil
 | shop | `rca-shop:${SHOP_VERSION:-v2}` | `127.0.0.1:8001` | the sample shop at one release (v2 fails every checkout) |
 | Loki 3.5 | `grafana/loki:3.5.0` | `127.0.0.1:3100` | logs, kept 7 days |
 | Alloy 1.9 | `grafana/alloy:v1.9.1` | UI `127.0.0.1:12345` | ships logs of containers labelled `com.rca.service` |
-| Grafana 12 | `grafana/grafana:12.0.0` | `127.0.0.1:3000` | no login locally; Loki is provisioned |
+| Prometheus 3.4 | `prom/prometheus:v3.4.0` | `127.0.0.1:9090` | scrapes the shop's `/metrics` every 5 s, kept 7 days |
+| Grafana 12 | `grafana/grafana:12.0.0` | `127.0.0.1:3000` | no login locally; Loki and Prometheus are provisioned |
 
 In Grafana, Explore -> `{service="shop"}` shows the shop's logs. Alloy labels each entry with
 `service`, `version` (the image's release), `container`, `level` and `logger` (`checkout`,
 `payment`, ...), parsed from the line. Every line the shop prints starts with a timestamp
 (uvicorn's are reformatted by `deploy/shop/logging.json`), so a traceback's lines are joined to
 the entry they belong to: `{service="shop", level="ERROR"}` returns one entry per failure, with
-its traceback. The profile uses about 250 MB on top of the default stack.
+its traceback. The profile uses about 300 MB on top of the default stack.
+
+Each shop image runs `deploy/shop/metrics.py`: the release's `app.py`, imported unchanged, plus
+`/metrics` with `http_requests_total{method, route, status}`,
+`http_request_duration_seconds{method, route}` (histogram) and `shop_build_info{version}`.
+Prometheus adds `service="shop"`, the same label the logs carry.
 
 Data lives in the named volumes `rca_pgdata`, `rca_redisdata` and `rca_neo4jdata`. All ports
 bind to localhost only. To change the credentials or ports, set `POSTGRES_USER`,
@@ -673,6 +679,29 @@ result.truncated                    # True when the limit was reached
 Only log queries (a `{...}` selector plus filters) are allowed. The window must be at most
 `LOKI_MAX_WINDOW_MINUTES` (default 360) and the limit at most `LOKI_MAX_LINES` (5000).
 `LOKI_URL` defaults to the compose service and `LOKI_TIMEOUT_S` is 10 seconds.
+
+**Prometheus** (`connectors/prometheus.py`):
+
+```python
+async with PrometheusClient.from_settings(settings) as prom:
+    result = await prom.query_range('sum(rate(http_requests_total[1m]))', start, end)  # step chosen
+    health = await prom.service_health("shop", start, end)
+health.error_pct.series, health.error_pct.max, health.request_rate.latest, health.p99_seconds.mean
+```
+
+`service_health` reads the request rate (req/s), the error percentage (5xx) and the p99
+latency of one service. With no `step`, the finest step is used that keeps each series at or
+under 1100 points (never below the 5 s scrape interval). The window is capped at
+`PROMETHEUS_MAX_WINDOW_MINUTES` (default 1440), and at most 200 series are returned
+(`truncated` says when more came back). Rolling the shop from v1 to v2 shows the bug as an error
+spike:
+
+```
+16:30:06 rate=0.74/s err=  0.0%   <- v2 deployed
+16:30:21 rate=0.82/s err= 15.8%
+16:30:51 rate=0.83/s err= 54.5%
+16:31:21 rate=0.82/s err= 88.9%   (the rest are the healthcheck's 200s)
+```
 
 ## Runtime layer
 

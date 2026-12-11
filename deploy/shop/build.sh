@@ -14,7 +14,7 @@ for v in "${versions[@]}"; do
   trap 'rm -rf "$ctx"' EXIT
   git -C "$root" show "shop-$v:samples/shop/app.py" > "$ctx/app.py"
   git -C "$root" show "shop-$v:samples/shop/config.toml" > "$ctx/config.toml"
-  cp "$here/Dockerfile" "$here/logging.json" "$ctx/"
+  cp "$here/Dockerfile" "$here/logging.json" "$here/metrics.py" "$ctx/"
   docker build --quiet --build-arg "VERSION=$v" -t "rca-shop:$v" "$ctx" >/dev/null
   echo "built rca-shop:$v from shop-$v ($(git -C "$root" rev-parse --short "shop-$v^{commit}"))"
   rm -rf "$ctx"

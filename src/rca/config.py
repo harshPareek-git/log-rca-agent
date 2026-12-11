@@ -57,6 +57,10 @@ class Settings(DatabaseSettings):
     loki_timeout_s: float = Field(default=10.0, gt=0, le=120)
     loki_max_window_minutes: int = Field(default=360, ge=1, le=10_080)  # longest range one query may cover
     loki_max_lines: int = Field(default=5000, ge=1, le=50_000)  # most lines one query may return
+    # Prometheus (metrics). Default: deploy/docker-compose.yml's observability profile.
+    prometheus_url: str = "http://127.0.0.1:9090"
+    prometheus_timeout_s: float = Field(default=10.0, gt=0, le=120)
+    prometheus_max_window_minutes: int = Field(default=1440, ge=1, le=43_200)  # longest range one query may cover
     # Neo4j: the code knowledge graph. Defaults: deploy/docker-compose.yml's service.
     neo4j_url: str = "bolt://127.0.0.1:7687"
     neo4j_user: str = "neo4j"

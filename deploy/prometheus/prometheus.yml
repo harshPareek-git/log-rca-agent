@@ -1,0 +1,11 @@
+# Local Prometheus: the sample shop's request metrics (deploy/shop/metrics.py).
+global:
+  scrape_interval: 5s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: shop
+    static_configs:
+      - targets: ["shop:8000"]
+        labels:
+          service: shop  # the same label the logs carry in Loki

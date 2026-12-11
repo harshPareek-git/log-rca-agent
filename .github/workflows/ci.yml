@@ -45,6 +45,12 @@ jobs:
         options: >-
           --health-cmd "wget -qO- http://127.0.0.1:3100/ready | grep -q ready"
           --health-interval 5s --health-timeout 3s --health-retries 30 --health-start-period 10s
+      prometheus:
+        image: prom/prometheus:v3.4.0  # its built-in config; the connector test needs no scraped data
+        ports: ["9090:9090"]
+        options: >-
+          --health-cmd "wget -qO- http://127.0.0.1:9090/-/ready | grep -qi ready"
+          --health-interval 5s --health-timeout 3s --health-retries 30
       redis:
         image: redis:8-alpine
         ports: ["6379:6379"]

@@ -3,7 +3,7 @@
 FROM python:3.12-slim
 RUN pip install --no-cache-dir --retries 10 --root-user-action=ignore "fastapi==0.165.2" "uvicorn==0.55.0" "prometheus-client==0.22.1"
 WORKDIR /app
-COPY app.py config.toml logging.json ./
+COPY app.py config.toml logging.json metrics.py ./
 ARG VERSION=dev
 ENV SHOP_VERSION=${VERSION}
 LABEL org.opencontainers.image.title="rca-shop" org.opencontainers.image.version=${VERSION}
@@ -12,4 +12,5 @@ USER shop
 EXPOSE 8000
 # Every line on stdout starts with a timestamp (uvicorn's too, via logging.json), so the log
 # shipper can tell a new entry from a traceback's continuation lines.
-CMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8000", "--log-config", "logging.json"]
+# metrics:app is the release's app.py with Prometheus metrics added (see metrics.py).
+CMD ["uvicorn", "metrics:app", "--host", "0.0.0.0", "--port", "8000", "--log-config", "logging.json"]
