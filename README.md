@@ -110,6 +110,7 @@ src/rca/
 │   ├── driver.py      make_driver(settings)
 │   ├── store.py       schema, load_release() / load_release_incremental(), release_graph()
 │   ├── queries.py     GraphReader: release-pinned lookups, BFS callers/callees, paths, flows, changes
+│   ├── runtime.py     services, deployments, incidents mirrored from Postgres; incident -> changes walk
 │   ├── service.py     shared by the HTTP API and the MCP server: repo lookup, pinned reader, source, search
 │   ├── embeddings.py  one vector per unique symbol body (fastembed or hash), Neo4j vector index, search
 │   └── indexer.py     GraphIndexer: parse a checkout (full or incremental), load it as a release, embed
@@ -336,6 +337,10 @@ To follow one request: `uv run fastapi dev src/rca/api/app.py | grep 521d1e8f`, 
 | GET | `/repos`, `/repos/{id}` | Registered repos with their sync status |
 | POST | `/repos/{id}/sync?ref=&reindex=` | Fetch and index new commits/releases; `202`, or `200` if one is already running |
 | GET | `/repos/{id}/graph/...` | Read-only code graph queries (see "Querying the code graph") |
+| POST / GET | `/services` | Register a service built from a repo / list them (see "Runtime layer") |
+| POST / GET | `/deployments` | Record a rollout (CI/CD) / list them, newest first (`service`, `env`, `limit` ≤ 500) |
+| GET | `/incidents/{id}/changes` | What the deployment live when the incident started changed (`env` optional) |
+| GET | `/incidents/{id}/similar`, `/incidents/similar?service=` or `?repo=&symbol=` | Past incidents on the same service or suspecting the same code |
 
 `/rca` errors:
 
@@ -625,6 +630,45 @@ A logger is a variable assigned from `getLogger(...)` / `get_logger(...)` (its n
 name contains "log". Levels are normalized (`warn` -> `WARNING`, `exception` -> `ERROR`). A message
 with no literal text (`log.info("%s", x)`) is skipped: it would match every line. `static` holds
 the template's literal words, for a cheap prefilter before trying regexes.
+
+## Runtime layer
+
+Services, deployments and incidents live in Postgres and are mirrored into the graph, where they
+join the code layer:
+
+```
+(:Incident)-[:AFFECTS]->(:Service)-[:BUILT_FROM]->(:Repo)
+(:Incident)-[:SUSPECT]->(:Symbol)
+(:Deployment {env, ref, sha, time})-[:DEPLOYMENT_OF]->(:Service)
+(:Deployment)-[:RUNS]->(:Release)
+```
+
+```bash
+curl -X POST localhost:8000/services -d '{"name": "shop", "repo": "shop"}' -H 'content-type: application/json'
+# CI/CD, after each rollout (ref: a tag, a sha or prefix, or the default branch):
+curl -X POST localhost:8000/deployments -H 'content-type: application/json' \
+  -d '{"service": "shop", "env": "prod", "ref": "shop-v2", "deployed_at": "2026-12-11T09:00:00Z"}'
+# Incidents can name suspect code: "suspects": [{"repo": "shop", "symbol": "samples/shop/app.py::charge_card"}]
+curl localhost:8000/incidents/<id>/changes
+# the deployment live at started_at, its release, and every function its commits changed:
+# charge_card (line 79) by "shop: use clearer name for payment timeout setting", suspected: true
+```
+
+A deployment's `ref` is resolved to a release in the code graph when it is recorded. If it isn't
+one yet (`sha: null`), it is resolved after the repo's next sync. Each API write updates the
+graph right away. The worker also makes the graph match Postgres every 5 minutes (deletes
+included), so a graph outage during a write is repaired. Similar incidents score 2 per shared
+suspect symbol plus 1 for the same service.
+
+The whole path is one query:
+
+```cypher
+MATCH (i:Incident {id: $id})-[:AFFECTS]->(svc:Service)<-[:DEPLOYMENT_OF]-(d:Deployment)-[:RUNS]->(r:Release)
+WHERE d.time <= i.started_at
+WITH i, svc, d, r ORDER BY d.time DESC LIMIT 1
+MATCH (r)-[:INCLUDES]->(c:Commit)<-[m:MODIFIED_BY {release: r.sha}]-(fn:Symbol)
+RETURN svc.name, d.ref, r.refs, fn.qualname, m.lines, c.message
+```
 
 ## Git history
 

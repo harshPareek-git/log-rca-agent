@@ -63,6 +63,15 @@ class InvestigationStatus(StrEnum):
     FAILED = "failed"
 
 
+class SuspectRef(BaseModel):
+    """A piece of code suspected of causing an incident."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    repo: str = Field(min_length=1, max_length=63)  # the registered repo's name
+    symbol: str = Field(min_length=1, max_length=500)  # a qualname, e.g. samples/shop/app.py::charge_card
+
+
 class IncidentCreate(BaseModel):
     """Body of POST /incidents. id, created_at and updated_at are set by the server."""
 
@@ -74,6 +83,7 @@ class IncidentCreate(BaseModel):
     started_at: AwareDatetime
     status: IncidentStatus = IncidentStatus.OPEN
     context_pack: dict[str, Any] = Field(default_factory=dict)
+    suspects: list[SuspectRef] = Field(default_factory=list, max_length=50)
 
 
 class IncidentSummary(BaseModel):
@@ -96,6 +106,7 @@ class IncidentOut(IncidentSummary):
     """GET /incidents/{id} and POST /incidents: the full incident."""
 
     context_pack: dict[str, Any]
+    suspects: list[SuspectRef]
 
 
 class IncidentPage(BaseModel):
@@ -285,3 +296,52 @@ class SearchResults(BaseModel):
     release: str
     model: str
     items: list[SearchHit]
+
+
+class ServiceCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=100, pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+    repo: str = Field(min_length=1, max_length=63)  # a registered repo's name
+
+
+class ServiceOut(BaseModel):
+    id: uuid.UUID
+    name: str
+    repo: str
+    created_at: datetime
+
+
+class DeploymentCreate(BaseModel):
+    """Body of POST /deployments, sent by CI/CD after a rollout."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    service: str = Field(min_length=1, max_length=100)
+    env: str = Field(default="prod", min_length=1, max_length=50)
+    ref: str = Field(min_length=1, max_length=200)  # a release tag, a commit sha (or prefix), or a branch
+    deployed_at: AwareDatetime | None = None  # default: now
+
+
+class DeploymentOut(BaseModel):
+    id: uuid.UUID
+    service: str
+    env: str
+    ref: str
+    sha: str | None  # None: not (yet) a release in the code graph
+    deployed_at: datetime
+
+
+class SimilarIncident(BaseModel):
+    id: uuid.UUID
+    title: str
+    service: str
+    started_at: datetime
+    status: str
+    score: float  # 2 per shared suspect symbol, 1 for the same service
+    shared_suspects: list[str]
+    same_service: bool
+
+
+class SimilarIncidents(BaseModel):
+    items: list[SimilarIncident]

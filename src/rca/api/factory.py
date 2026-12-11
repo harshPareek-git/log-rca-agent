@@ -14,6 +14,7 @@ from rca.api.incidents import router as incidents_router
 from rca.api.middleware import request_context
 from rca.api.repos import router as repos_router
 from rca.api.routes import router
+from rca.api.runtime import router as runtime_router
 from rca.config import Settings, get_settings
 from rca.db.session import make_engine, make_session_factory
 from rca.graph.driver import make_driver
@@ -53,6 +54,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
     app.middleware("http")(request_context)
     app.include_router(router)
+    app.include_router(runtime_router)  # before incidents: /incidents/similar beats /incidents/{id}
     app.include_router(incidents_router)
     app.include_router(repos_router)
     app.include_router(graph_router)

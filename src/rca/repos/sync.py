@@ -55,6 +55,20 @@ def _token(auth_ref: str | None) -> str | None:
     return token
 
 
+async def _refresh_runtime(ctx: dict[str, Any], repo_id: str) -> None:
+    """New releases may be what a recorded deployment runs: link them (best effort)."""
+    driver = ctx.get("neo4j")
+    if driver is None:
+        return
+    from rca.graph import runtime  # here: runtime imports db and graph modules this one doesn't need
+
+    try:
+        async with ctx["session_factory"]() as session:
+            await runtime.refresh_repo(session, driver, uuid.UUID(repo_id))
+    except (Neo4jError, DriverError) as e:
+        logger.warning("deployment refresh failed", error=e.__class__.__name__)
+
+
 async def sync_repo(ctx: dict[str, Any], repo_id: str, ref: str | None = None,
                     request_id: str | None = None, reindex: bool = False) -> str:
     """Returns "synced", "unchanged", "failed" or "missing". reindex: parse and load the target
@@ -124,6 +138,7 @@ async def sync_repo(ctx: dict[str, Any], repo_id: str, ref: str | None = None,
         raise
 
     await _finish(session_factory, repo_id, sha)
+    await _refresh_runtime(ctx, repo_id)
     logger.info("sync done", sha=sha, previous_sha=previous_sha, ref=target_ref, indexed=indexed,
                 seconds=round(time.perf_counter() - started, 2))
     return "synced"

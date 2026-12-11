@@ -6,13 +6,14 @@ The job code lives in rca.jobs, which tests import instead.
 
 from typing import Any
 
-from arq import func
+from arq import cron, func
 from arq.connections import RedisSettings
 
 from rca.config import get_settings
 from rca.db.session import make_engine, make_session_factory
 from rca.graph.driver import make_driver
 from rca.graph.indexer import GraphIndexer
+from rca.graph.runtime import mirror_job
 from rca.jobs import INVESTIGATE, QUEUE_NAME, investigate_incident
 from rca.logging_setup import configure_logging
 from rca.repos.sync import SYNC_REPO, sync_repo
@@ -50,5 +51,8 @@ class WorkerSettings:
         ),
         func(sync_repo, name=SYNC_REPO, timeout=1800, max_tries=1, keep_result=0),  # big clones are slow
     ]
+    # Services, deployments and incidents: make the graph match Postgres every 5 minutes.
+    cron_jobs = [cron(mirror_job, name="mirror_runtime", minute=set(range(0, 60, 5)), run_at_startup=True,
+                      timeout=300, keep_result=0)]
     on_startup = startup
     on_shutdown = shutdown

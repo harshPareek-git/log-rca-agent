@@ -79,6 +79,15 @@ def get_graph_driver(request: Request) -> AsyncDriver:
 GraphDriver = Annotated[AsyncDriver, Depends(get_graph_driver)]
 
 
+def get_optional_graph_driver(request: Request) -> AsyncDriver | None:
+    """For routes whose graph write is a side effect: None when the app has no graph driver."""
+    driver: AsyncDriver | None = getattr(request.app.state, "neo4j", None)
+    return driver
+
+
+OptionalGraphDriver = Annotated[AsyncDriver | None, Depends(get_optional_graph_driver)]
+
+
 def get_embedder(request: Request) -> Embedder | None:
     embedder: Embedder | None = request.app.state.embedder
     return embedder

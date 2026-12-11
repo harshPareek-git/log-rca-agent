@@ -8,7 +8,7 @@ import structlog
 from fastapi import APIRouter, HTTPException, Query, Response, status
 from redis.exceptions import RedisError
 
-from rca.api.deps import DbSession, JobQueue
+from rca.api.deps import DbSession, JobQueue, OptionalGraphDriver
 from rca.core.models import (
     IncidentCreate,
     IncidentOut,
@@ -18,7 +18,9 @@ from rca.core.models import (
     InvestigationRequested,
 )
 from rca.db import incidents as incident_queries
+from rca.db import runtime as runtime_queries
 from rca.db.models import Incident
+from rca.graph import runtime
 from rca.jobs import INVESTIGATE, investigation_job_id
 
 router = APIRouter(prefix="/incidents", tags=["incidents"])
@@ -28,9 +30,13 @@ logger = structlog.get_logger(__name__)
 
 
 @router.post("", response_model=IncidentOut, status_code=status.HTTP_201_CREATED)
-async def create_incident(body: IncidentCreate, session: DbSession, response: Response) -> Incident:
+async def create_incident(body: IncidentCreate, session: DbSession, driver: OptionalGraphDriver,
+                          response: Response) -> Incident:
     incident = await incident_queries.create_incident(session, body)
     await session.commit()
+    if driver is not None:  # mirror it to the graph now (the worker's periodic mirror would, too)
+        repo_ids = await runtime_queries.repo_ids_by_name(session)
+        await runtime.try_upsert(driver, incidents=[runtime.incident_row(incident, repo_ids)])
     response.headers["Location"] = f"/incidents/{incident.id}"  # where the new resource lives
     return incident
 

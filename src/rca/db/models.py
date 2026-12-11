@@ -8,6 +8,7 @@ from typing import Any
 from sqlalchemy import (
     DateTime,
     Enum,
+    ForeignKey,
     String,
     Text,
     func,
@@ -18,7 +19,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from rca.core.models import IncidentStatus, InvestigationStatus, RepoSyncStatus
 from rca.db.base import Base
 
-__all__ = ["Incident", "IncidentStatus", "InvestigationStatus", "Repo", "RepoSyncStatus"]
+__all__ = ["Deployment", "Incident", "IncidentStatus", "InvestigationStatus", "Repo", "RepoSyncStatus", "Service"]
 
 
 def _text_enum(enum_cls: type[StrEnum], name: str) -> Enum:
@@ -57,6 +58,8 @@ class Incident(Base):
     # Everything gathered for the RCA (log lines, metrics, deploys, ...). JSONB: binary JSON
     # that Postgres can index and query inside.
     context_pack: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
+    # Code suspected of causing it: [{"repo": "shop", "symbol": "samples/shop/app.py::charge_card"}]
+    suspects: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list, server_default="[]")
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
@@ -99,3 +102,38 @@ class Repo(Base):
 
     def __repr__(self) -> str:
         return f"<Repo {self.name} {self.sync_status} {self.synced_sha}>"
+
+
+class Service(Base):
+    """A running service, built from one repo. Incidents name their service by `name`."""
+
+    __tablename__ = "services"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        primary_key=True, default=uuid.uuid4, server_default=func.gen_random_uuid()
+    )
+    name: Mapped[str] = mapped_column(String(100), unique=True)
+    repo_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("repos.id", ondelete="CASCADE"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    def __repr__(self) -> str:
+        return f"<Service {self.name}>"
+
+
+class Deployment(Base):
+    """One rollout of a service version to an environment (recorded by CI/CD via POST /deployments)."""
+
+    __tablename__ = "deployments"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        primary_key=True, default=uuid.uuid4, server_default=func.gen_random_uuid()
+    )
+    service_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("services.id", ondelete="CASCADE"), index=True)
+    env: Mapped[str] = mapped_column(String(50))
+    ref: Mapped[str] = mapped_column(String(200))  # what was deployed, as given: a tag, branch or sha
+    sha: Mapped[str | None] = mapped_column(String(64))  # the commit, once known to the code graph
+    deployed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    def __repr__(self) -> str:
+        return f"<Deployment {self.service_id} {self.env} {self.ref}>"
