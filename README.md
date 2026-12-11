@@ -115,6 +115,8 @@ src/rca/
 │   ├── embeddings.py  one vector per unique symbol body (fastembed or hash), Neo4j vector index, search
 │   └── indexer.py     GraphIndexer: parse a checkout (full or incremental), load it as a release, embed
 ├── mcp_server.py      the graph tools as an MCP server (streamable HTTP, bearer token, audit log)
+├── connectors/        read-only clients: loki.py, prometheus.py, k8s.py, github.py (http.py: retries)
+├── correlate/         log_matcher.py: a raw log line -> its LogStatement -> the function
 ├── core/              logic: no FastAPI, reusable from scripts, workers, a CLI
 │   ├── analysis.py    analyze(): prompt, LLM call, validation, retry
 │   ├── log_reader.py  read_window() and search() over the log file
@@ -784,6 +786,33 @@ WITH i, svc, d, r ORDER BY d.time DESC LIMIT 1
 MATCH (r)-[:INCLUDES]->(c:Commit)<-[m:MODIFIED_BY {release: r.sha}]-(fn:Symbol)
 RETURN svc.name, d.ref, r.refs, fn.qualname, m.lines, c.message
 ```
+
+## Log line -> code
+
+`rca/correlate/log_matcher.py` maps a raw log line to the logger call that printed it, using the
+release's `LogStatement` templates (see "Log templates"):
+
+```python
+matcher = await load_matcher(driver, repo_id, sha)
+m = matcher.match("2026-12-11 09:20:01 ERROR [checkout] order_id=1001 Checkout failed")
+m.symbol, m.line, m.captures, m.ambiguous   # samples/shop/app.py::place_order, 104, ('1001',), False
+```
+
+1. **Parse.** The line is split into timestamp, level, logger and message. Recognised formats
+   are Python's `%(asctime)s %(levelname)s [%(name)s] %(message)s`, Spring Boot's default, and
+   any `<timestamp> LEVEL message`. Otherwise the whole line is the message, and patterns may
+   match inside it. Only a traceback's first line is used.
+2. **Prefilter.** An inverted index maps each template's literal words to the templates that
+   use them. Only templates whose words all appear in the message are tried.
+3. **Regex.** The candidate's pattern must match the whole message. The most specific wins (most
+   literal characters), then the template whose logger name matches, then whose level matches.
+   Two different functions still tied are flagged `ambiguous`.
+
+The test runs the real shop at v1 and v2 and takes the truth from Python's log records (the
+calling function). It matches each line against the templates indexed for that release and
+requires at least 95% of WARNING/ERROR lines, and of all lines, to map to the right function.
+On the real container's logs from Loki, 471 of 471 lines matched, including all 68
+`Checkout failed` errors to `place_order`.
 
 ## Git history
 
