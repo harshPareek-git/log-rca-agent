@@ -3,15 +3,19 @@
     async with K8sClient.from_settings(settings) as k8s:
         pods = await k8s.pods("app=shop")            # restarts, last termination (OOMKilled?), images
         events = await k8s.events(since=start)       # newest first
-        history = await k8s.rollout_history("shop")  # ReplicaSet revision -> image tags
+        history = await k8s.rollout_history("shop")  # ReplicaSet revision -> image tags, configmaps
+        configs = await k8s.configmaps(["shop-config"])  # data, resourceVersion, last update time
 
 It talks to the API server over HTTPS with a ServiceAccount token (deploy/k8s/rbac.yaml grants
-only get/list/watch on pods, events, deployments and replicasets), so it can't change anything.
+only get/list/watch on pods, events, configmaps, deployments and replicasets), so it can't change anything.
 Lists are capped at `max_items`; every request has a timeout and transient failures are retried.
 """
 
+import hashlib
+import json
 import re
 import ssl
+from collections.abc import Iterable
 from datetime import datetime
 from pathlib import Path
 from types import TracebackType
@@ -78,6 +82,44 @@ class Revision(BaseModel):
     ready_replicas: int
     change_cause: str | None
     current: bool  # the revision the deployment runs now
+    configmaps: list[str] = []  # ConfigMaps its pods use (volumes, envFrom, env valueFrom)
+
+
+MAX_CONFIG_VALUE = 64_000  # characters kept per ConfigMap key
+
+
+class ConfigMapState(BaseModel):
+    name: str
+    resource_version: str  # changes on every update
+    created_at: datetime | None
+    updated_at: datetime | None  # the last write to it (from managedFields), else created_at
+    data: dict[str, str]  # binaryData keys appear as "<binary sha256:...>"
+    digest: str  # sha256 of data: equal digests, equal contents
+
+    @staticmethod
+    def digest_of(data: dict[str, str]) -> str:
+        return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
+
+
+def template_configmaps(template: dict[str, Any]) -> list[str]:
+    """The ConfigMaps a pod template refers to: mounted, projected, envFrom or a single env value."""
+    spec = template.get("spec", {})
+    names = set()
+    for volume in spec.get("volumes", []):
+        if "configMap" in volume:
+            names.add(volume["configMap"].get("name"))
+        for source in volume.get("projected", {}).get("sources", []):
+            if "configMap" in source:
+                names.add(source["configMap"].get("name"))
+    for container in spec.get("containers", []) + spec.get("initContainers", []):
+        for env_from in container.get("envFrom", []):
+            if "configMapRef" in env_from:
+                names.add(env_from["configMapRef"].get("name"))
+        for env in container.get("env", []):
+            ref = env.get("valueFrom", {}).get("configMapKeyRef")
+            if ref:
+                names.add(ref.get("name"))
+    return sorted(n for n in names if n)
 
 
 def image_tag(image: str) -> str:
@@ -219,5 +261,30 @@ class K8sClient:
                 tags=sorted({image_tag(i) for i in images.values()}), created_at=_time(meta.get("creationTimestamp")),
                 replicas=int(rs.get("status", {}).get("replicas", 0)),
                 ready_replicas=int(rs.get("status", {}).get("readyReplicas", 0)),
-                change_cause=annotations.get(CHANGE_CAUSE), current=annotations[REVISION] == current))
+                change_cause=annotations.get(CHANGE_CAUSE), current=annotations[REVISION] == current,
+                configmaps=template_configmaps(rs.get("spec", {}).get("template", {}))))
         return sorted(revisions, key=lambda r: r.revision)
+
+    async def configmaps(self, names: Iterable[str] | None = None) -> list[ConfigMapState]:
+        """ConfigMaps in the namespace (only `names`, if given), by name. Kubernetes keeps no history
+        of them: compare snapshots over time (see rca.correlate.deploy_timeline) to see changes."""
+        wanted = None if names is None else set(names)
+        for name in wanted or ():
+            if not NAME.match(name):
+                raise QueryRejected(f"invalid configmap name {name!r}")
+        items = await self._list(f"/api/v1/namespaces/{self.namespace}/configmaps", "k8s configmaps")
+        states = []
+        for cm in items:
+            meta = cm.get("metadata", {})
+            if wanted is not None and meta.get("name") not in wanted:
+                continue
+            data = {k: str(v)[:MAX_CONFIG_VALUE] for k, v in (cm.get("data") or {}).items()}
+            for key, value in (cm.get("binaryData") or {}).items():
+                data[key] = f"<binary sha256:{hashlib.sha256(str(value).encode()).hexdigest()[:16]}>"
+            writes = [t for f in meta.get("managedFields", []) if not f.get("subresource")
+                      if (t := _time(f.get("time"))) is not None]
+            created = _time(meta.get("creationTimestamp"))
+            states.append(ConfigMapState(name=meta.get("name", ""), resource_version=meta.get("resourceVersion", ""),
+                                         created_at=created, updated_at=max(writes, default=created), data=data,
+                                         digest=ConfigMapState.digest_of(data)))
+        return sorted(states, key=lambda c: c.name)

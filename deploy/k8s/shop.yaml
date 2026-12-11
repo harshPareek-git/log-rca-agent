@@ -38,12 +38,20 @@ spec:
               path: /health
               port: 8000
             periodSeconds: 5
+          volumeMounts:
+            - name: config  # the shop's settings come from the shop-config ConfigMap (see up.sh)
+              mountPath: /app/config.toml
+              subPath: config.toml
           resources:
             requests:
               cpu: 50m
               memory: 64Mi
             limits:
               memory: 128Mi
+      volumes:
+        - name: config
+          configMap:
+            name: shop-config
 ---
 apiVersion: v1
 kind: Service

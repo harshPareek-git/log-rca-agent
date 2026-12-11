@@ -2,13 +2,14 @@
 (similar incidents; what changed in the deployment an incident started under)."""
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Query, Response, status
 
-from rca.api.deps import DbSession, GraphDriver
+from rca.api.deps import AppSettings, DbSession, GraphDriver
 from rca.core.models import DeploymentCreate, DeploymentOut, ServiceCreate, ServiceOut, SimilarIncidents
+from rca.correlate import deploy_timeline
 from rca.db import incidents as incident_queries
 from rca.db import runtime as db
 from rca.graph import runtime
@@ -124,3 +125,42 @@ async def incident_changes(incident_id: uuid.UUID, session: DbSession, driver: G
                             "no deployment of this service running a known release before the incident started")
     return found
 
+
+
+MAX_TIMELINE = timedelta(days=7)
+
+
+async def _timeline(settings: AppSettings, session: DbSession, driver: GraphDriver, service: str,
+                    start: datetime, end: datetime) -> deploy_timeline.Timeline:
+    if start.tzinfo is None or end.tzinfo is None:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "start and end need a timezone")
+    if not start < end <= start + MAX_TIMELINE:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "need start < end, at most 7 days apart")
+    async with deploy_timeline.open_sources(settings) as (k8s, loki):
+        try:
+            return await deploy_timeline.service_timeline(service=service, start=start, end=end, session=session,
+                                                          driver=driver, k8s=k8s, loki=loki)
+        except db.UnknownService:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, f"no service named {service!r}") from None
+
+
+@router.get("/services/{name}/timeline", response_model=deploy_timeline.Timeline)
+async def service_timeline(name: str, settings: AppSettings, session: DbSession, driver: GraphDriver,
+                           start: datetime | None = None, end: datetime | None = None) -> deploy_timeline.Timeline:
+    """Rollouts (image tag -> commit), ConfigMap changes, recorded deployments and the first error,
+    oldest first. Default window: the last 6 hours."""
+    end = end or datetime.now(UTC)
+    return await _timeline(settings, session, driver, name, start or end - timedelta(hours=6), end)
+
+
+@router.get("/incidents/{incident_id}/timeline", response_model=deploy_timeline.Timeline)
+async def incident_timeline(incident_id: uuid.UUID, settings: AppSettings, session: DbSession, driver: GraphDriver,
+                            before_minutes: Annotated[int, Query(ge=1, le=10_080)] = 60,
+                            after_minutes: Annotated[int, Query(ge=0, le=1_440)] = 30) -> deploy_timeline.Timeline:
+    """The incident's service timeline around when it started."""
+    incident = await incident_queries.get_incident(session, incident_id)
+    if incident is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "incident not found")
+    started = incident.started_at
+    return await _timeline(settings, session, driver, incident.service, started - timedelta(minutes=before_minutes),
+                           started + timedelta(minutes=after_minutes))

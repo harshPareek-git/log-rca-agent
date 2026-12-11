@@ -65,6 +65,30 @@ async def resolve_release(driver: AsyncDriver, repo_id: str, ref: str, *, defaul
     return prefixed.pop() if len(prefixed) == 1 else None
 
 
+RELEASE_REFS: LiteralString = """
+MATCH (r:Release {repo_id: $repo_id})
+UNWIND r.refs AS ref
+WITH r, ref WHERE ref ENDS WITH '-' + $tag OR ref ENDS WITH '/' + $tag
+RETURN DISTINCT r.sha AS sha
+"""
+
+
+async def resolve_image_tag(driver: AsyncDriver, repo_id: str, tag: str, *, service: str, default_branch: str,
+                            synced_sha: str | None) -> str | None:
+    """An image tag -> the release it was built from, or None. Tried in order: the tag as a ref
+    ("v2", a sha), "<service>-<tag>" and "<service>/<tag>" (the shop's images are "v2", its git
+    tags "shop-v2"), then the one release with a ref ending in "-<tag>" or "/<tag>"."""
+    if tag in ("", "latest") or tag.startswith("sha256:"):
+        return None  # a moving tag or a registry digest names no commit
+    for ref in (tag, f"{service}-{tag}", f"{service}/{tag}"):
+        sha = await resolve_release(driver, repo_id, ref, default_branch=default_branch, synced_sha=synced_sha)
+        if sha is not None:
+            return sha
+    records, _, _ = await driver.execute_query(RELEASE_REFS, repo_id=repo_id, tag=tag, database_=DATABASE)
+    shas: set[str] = {r["sha"] for r in records}
+    return shas.pop() if len(shas) == 1 else None
+
+
 UPSERT_SERVICES: LiteralString = """
 UNWIND $rows AS row
 MERGE (s:Service {name: row.name})

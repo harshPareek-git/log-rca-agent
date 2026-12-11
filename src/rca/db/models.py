@@ -11,6 +11,7 @@ from sqlalchemy import (
     ForeignKey,
     String,
     Text,
+    UniqueConstraint,
     func,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -137,3 +138,26 @@ class Deployment(Base):
 
     def __repr__(self) -> str:
         return f"<Deployment {self.service_id} {self.env} {self.ref}>"
+
+
+class ConfigSnapshot(Base):
+    """One version of a Kubernetes ConfigMap, as the worker saw it. Kubernetes keeps no history of
+    ConfigMaps, so consecutive snapshots are how the deploy timeline shows what changed and when."""
+
+    __tablename__ = "config_snapshots"
+    __table_args__ = (UniqueConstraint("namespace", "name", "resource_version",
+                                       name="uq_config_snapshots_namespace_name_resource_version"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        primary_key=True, default=uuid.uuid4, server_default=func.gen_random_uuid()
+    )
+    namespace: Mapped[str] = mapped_column(String(63))
+    name: Mapped[str] = mapped_column(String(253), index=True)
+    resource_version: Mapped[str] = mapped_column(String(64))
+    digest: Mapped[str] = mapped_column(String(64))
+    data: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)  # Kubernetes' time
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    def __repr__(self) -> str:
+        return f"<ConfigSnapshot {self.namespace}/{self.name} v{self.resource_version}>"

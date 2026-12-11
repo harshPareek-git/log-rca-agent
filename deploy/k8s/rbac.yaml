@@ -1,5 +1,5 @@
-# What the RCA agent may do in the shop namespace: read pods, events, deployments and
-# replicasets. Nothing else (no secrets, no exec, no writes).
+# What the RCA agent may do in the shop namespace: read pods, events, configmaps, deployments
+# and replicasets. Nothing else (no secrets, no exec, no writes).
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -13,7 +13,7 @@ metadata:
   namespace: shop
 rules:
   - apiGroups: [""]
-    resources: ["pods", "events"]
+    resources: ["pods", "events", "configmaps"]
     verbs: ["get", "list", "watch"]
   - apiGroups: ["events.k8s.io"]
     resources: ["events"]

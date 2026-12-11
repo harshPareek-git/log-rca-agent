@@ -1,0 +1,147 @@
+# Ship the shop pods' logs to the compose Loki (on the host, port 3100), labelled like the compose
+# containers ({service="shop"}) plus cluster="kind", pod and version (the image tag). Alloy tails
+# them through the API server, so it only needs to read pods and their logs in the shop namespace.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: rca-logging
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: alloy
+  namespace: rca-logging
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: alloy-logs
+  namespace: shop
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "pods/log"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: alloy-logs
+  namespace: shop
+subjects:
+  - kind: ServiceAccount
+    name: alloy
+    namespace: rca-logging
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: alloy-logs
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: alloy
+  namespace: rca-logging
+data:
+  config.alloy: |
+    discovery.kubernetes "pods" {
+      role = "pod"
+      namespaces { names = ["shop"] }
+    }
+
+    discovery.relabel "services" {
+      targets = discovery.kubernetes.pods.targets
+      rule {
+        source_labels = ["__meta_kubernetes_pod_label_app"]
+        regex         = ".+"
+        action        = "keep"
+      }
+      rule {
+        source_labels = ["__meta_kubernetes_pod_label_app"]
+        target_label  = "service"
+      }
+      rule {
+        source_labels = ["__meta_kubernetes_pod_name"]
+        target_label  = "pod"
+      }
+      rule {
+        source_labels = ["__meta_kubernetes_pod_container_image"]
+        regex         = ".*:([^:@/]+)$"
+        target_label  = "version"
+      }
+      rule {
+        target_label = "cluster"
+        replacement  = "kind"
+      }
+    }
+
+    loki.source.kubernetes "pods" {
+      targets    = discovery.relabel.services.output
+      forward_to = [loki.process.services.receiver]
+    }
+
+    // the same parsing as deploy/alloy/config.alloy, after dropping each line's own newline (the
+    // API server keeps it, and multiline joins lines with one more)
+    loki.process "services" {
+      stage.replace {
+        expression = "(\\r?\\n)$"
+        replace    = ""
+      }
+      stage.multiline {
+        firstline     = "^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}"
+        max_wait_time = "3s"
+      }
+      stage.regex {
+        expression = "^\\S+ \\S+ (?P<level>[A-Z]+)\\s+\\[(?P<logger>[^\\]]+)\\]"
+      }
+      stage.labels {
+        values = { level = "", logger = "" }
+      }
+      stage.label_drop {
+        values = ["job", "instance", "namespace", "container"]
+      }
+      forward_to = [loki.write.local.receiver]
+    }
+
+    loki.write "local" {
+      endpoint {
+        url = sys.env("LOKI_PUSH_URL")
+      }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: alloy
+  namespace: rca-logging
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: alloy
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: alloy
+    spec:
+      serviceAccountName: alloy
+      containers:
+        - name: alloy
+          image: grafana/alloy:v1.9.1
+          imagePullPolicy: Never  # loaded into kind by up.sh
+          args: ["run", "/etc/alloy/config.alloy", "--storage.path=/tmp/alloy"]
+          env:
+            - name: LOKI_PUSH_URL  # Docker Desktop's name for the host; Linux: the kind network gateway
+              value: http://host.docker.internal:3100/loki/api/v1/push
+          volumeMounts:
+            - name: config
+              mountPath: /etc/alloy
+          resources:
+            requests:
+              cpu: 20m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+      volumes:
+        - name: config
+          configMap:
+            name: alloy
