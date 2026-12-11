@@ -15,6 +15,7 @@ changed in the release it ran: see incident_changes().
 """
 
 import uuid
+from datetime import datetime
 from typing import Any, LiteralString
 
 import structlog
@@ -67,6 +68,7 @@ async def resolve_release(driver: AsyncDriver, repo_id: str, ref: str, *, defaul
 UPSERT_SERVICES: LiteralString = """
 UNWIND $rows AS row
 MERGE (s:Service {name: row.name})
+SET s.origin = coalesce($origin, s.origin)
 MERGE (r:Repo {id: row.repo_id})
 WITH s, r
 OPTIONAL MATCH (s)-[old:BUILT_FROM]->(other:Repo) WHERE other <> r
@@ -78,7 +80,8 @@ MERGE (s)-[:BUILT_FROM]->(r)
 UPSERT_DEPLOYMENTS: LiteralString = """
 UNWIND $rows AS row
 MERGE (d:Deployment {id: row.id})
-SET d.env = row.env, d.ref = row.ref, d.sha = row.sha, d.time = datetime(row.time)
+SET d.env = row.env, d.ref = row.ref, d.sha = row.sha, d.time = datetime(row.time),
+    d.origin = coalesce($origin, d.origin)
 MERGE (s:Service {name: row.service})
 MERGE (d)-[:DEPLOYMENT_OF]->(s)
 WITH d, row
@@ -92,7 +95,8 @@ FOREACH (_ IN CASE WHEN r IS NULL THEN [] ELSE [1] END | MERGE (d)-[:RUNS]->(r))
 UPSERT_INCIDENTS: LiteralString = """
 UNWIND $rows AS row
 MERGE (i:Incident {id: row.id})
-SET i.title = row.title, i.service = row.service, i.status = row.status, i.started_at = datetime(row.started_at)
+SET i.title = row.title, i.service = row.service, i.status = row.status, i.started_at = datetime(row.started_at),
+    i.origin = coalesce($origin, i.origin)
 WITH i, row
 OPTIONAL MATCH (i)-[old:AFFECTS|SUSPECT]->()
 DELETE old
@@ -123,7 +127,15 @@ def incident_row(incident: Incident, repo_ids: dict[str, uuid.UUID]) -> dict[str
                          for s in incident.suspects if s.get("repo") in repo_ids]}
 
 
-async def upsert(driver: AsyncDriver, *, services: list[dict[str, Any]] | None = None,
+def origin_of(session: AsyncSession) -> str | None:
+    """The Postgres database a session writes to. Graph nodes record it (`origin`), so mirror()
+    only deletes what came from its own database: a test database and the dev database can share
+    one Neo4j without wiping each other's nodes."""
+    database = session.get_bind().engine.url.database
+    return str(database) if database else None
+
+
+async def upsert(driver: AsyncDriver, *, origin: str | None = None, services: list[dict[str, Any]] | None = None,
                  deployments: list[dict[str, Any]] | None = None, incidents: list[dict[str, Any]] | None = None
                  ) -> None:
     """Write these rows (from *_row) to the graph; touches nothing else."""
@@ -131,21 +143,21 @@ async def upsert(driver: AsyncDriver, *, services: list[dict[str, Any]] | None =
 
     async def work(tx: AsyncManagedTransaction) -> None:
         if services:
-            await tx.run(UPSERT_SERVICES, rows=services)
+            await tx.run(UPSERT_SERVICES, rows=services, origin=origin)
         if deployments:
-            await tx.run(UPSERT_DEPLOYMENTS, rows=deployments)
+            await tx.run(UPSERT_DEPLOYMENTS, rows=deployments, origin=origin)
         if incidents:
-            await tx.run(UPSERT_INCIDENTS, rows=incidents)
+            await tx.run(UPSERT_INCIDENTS, rows=incidents, origin=origin)
 
     async with driver.session(database=DATABASE) as neo:
         await neo.execute_write(work)
 
 
-async def try_upsert(driver: AsyncDriver, **rows: list[dict[str, Any]]) -> bool:
+async def try_upsert(driver: AsyncDriver, origin: str | None = None, **rows: list[dict[str, Any]]) -> bool:
     """upsert(), but a graph outage only logs: Postgres already has the write, and the worker's
     periodic mirror() catches up."""
     try:
-        await upsert(driver, **rows)
+        await upsert(driver, origin=origin, **rows)
     except (Neo4jError, DriverError, OSError) as e:
         logger.warning("runtime graph write failed", error=e.__class__.__name__)
         return False
@@ -170,7 +182,7 @@ async def refresh_repo(session: AsyncSession, driver: AsyncDriver, repo_id: uuid
     deployments = [t for t in await db.all_deployments(session) if t[2].id == repo_id]
     resolved = await resolve_pending(session, driver, deployments)
     if deployments:
-        await upsert(driver, deployments=[deployment_row(*t) for t in deployments])
+        await upsert(driver, origin=origin_of(session), deployments=[deployment_row(*t) for t in deployments])
     return resolved
 
 
@@ -185,15 +197,17 @@ async def mirror(session: AsyncSession, driver: AsyncDriver) -> dict[str, int]:
     service_rows = [service_row(s, r) for s, r in services]
     deployment_rows = [deployment_row(*t) for t in deployments]
     incident_rows = [incident_row(i, repo_ids) for i in incidents]
-    await upsert(driver, services=service_rows, deployments=deployment_rows, incidents=incident_rows)
-    await driver.execute_query("MATCH (d:Deployment) WHERE NOT d.id IN $ids DETACH DELETE d",
-                               ids=[row["id"] for row in deployment_rows], database_=DATABASE)
-    await driver.execute_query("MATCH (i:Incident) WHERE NOT i.id IN $ids DETACH DELETE i",
-                               ids=[row["id"] for row in incident_rows], database_=DATABASE)
+    origin = origin_of(session)
+    await upsert(driver, origin=origin, services=service_rows, deployments=deployment_rows, incidents=incident_rows)
+    # Only nodes from this database: another database's nodes (tests) aren't ours to delete.
+    await driver.execute_query("MATCH (d:Deployment {origin: $origin}) WHERE NOT d.id IN $ids DETACH DELETE d",
+                               origin=origin, ids=[row["id"] for row in deployment_rows], database_=DATABASE)
+    await driver.execute_query("MATCH (i:Incident {origin: $origin}) WHERE NOT i.id IN $ids DETACH DELETE i",
+                               origin=origin, ids=[row["id"] for row in incident_rows], database_=DATABASE)
     # Services nothing names any more (unregistered, and no incident mentions them).
     await driver.execute_query(
-        "MATCH (s:Service) WHERE NOT s.name IN $names AND NOT (s)<-[:AFFECTS]-() DETACH DELETE s",
-        names=[row["name"] for row in service_rows], database_=DATABASE)
+        "MATCH (s:Service {origin: $origin}) WHERE NOT s.name IN $names AND NOT (s)<-[:AFFECTS]-() DETACH DELETE s",
+        origin=origin, names=[row["name"] for row in service_rows], database_=DATABASE)
     counts = {"services": len(service_rows), "deployments": len(deployment_rows), "incidents": len(incident_rows)}
     logger.info("runtime mirrored", **counts)
     return counts
@@ -236,6 +250,26 @@ async def incident_suspects(driver: AsyncDriver, incident_id: uuid.UUID) -> tupl
     if not records:
         return None, []
     return records[0]["service"], list(records[0]["symbols"])
+
+
+DEPLOYED_RELEASE: LiteralString = """
+MATCH (svc:Service {name: $service})<-[:DEPLOYMENT_OF]-(d:Deployment)-[:RUNS]->(r:Release)
+WHERE d.time <= datetime($at) AND ($env IS NULL OR d.env = $env)
+RETURN r.repo_id AS repo_id, r.sha AS sha, d.ref AS ref, d.time AS deployed_at, d.env AS env
+ORDER BY d.time DESC LIMIT 1
+"""
+
+
+async def deployed_release(driver: AsyncDriver, service: str, at: datetime, env: str | None = None
+                           ) -> dict[str, Any] | None:
+    """The release a service was running at `at` (its latest deployment before then), or None."""
+    records, _, _ = await driver.execute_query(DEPLOYED_RELEASE, service=service, at=at.isoformat(), env=env,
+                                               database_=DATABASE)
+    if not records:
+        return None
+    row = dict(records[0])
+    row["deployed_at"] = row["deployed_at"].to_native()
+    return row
 
 
 # The walk: incident -> service -> the deployment running when it started -> its release ->

@@ -814,6 +814,30 @@ requires at least 95% of WARNING/ERROR lines, and of all lines, to map to the ri
 On the real container's logs from Loki, 471 of 471 lines matched, including all 68
 `Checkout failed` errors to `place_order`.
 
+## Traceback -> code
+
+`rca/correlate/stacktrace.py` parses Python tracebacks out of log text, chained ones included
+("The above exception was the direct cause..."), and resolves each frame to a function at the
+release that was deployed when the error happened:
+
+```python
+deployed = await runtime.deployed_release(driver, "shop", error_time)   # latest deployment before it
+resolver = await load_resolver(driver, deployed["repo_id"], deployed["sha"])
+[tb] = parse_tracebacks(entry.line)                 # KeyError: 'timeout_seconds'
+culprit(resolver.resolve(tb))                       # samples/shop/app.py::charge_card, line 79
+```
+
+Frame paths are where the code ran (`/app/app.py` in the container), so each one is matched to
+the release file that shares the longest path suffix with it (`samples/shop/app.py`). If no file
+matches, two files tie, or the path is under `site-packages`, the frame is external. A frame's
+function is the innermost function containing its line in that release. `name_matches` says
+whether that function's name agrees with the frame's `in <name>`. `culprit()` is the innermost
+frame in the repo's own code.
+
+The shop image writes all its logs to stderr. With stdout and stderr mixed, Docker can
+interleave them, and a traceback's last line (`KeyError: ...`) could be shipped as part of the
+next entry.
+
 ## Git history
 
 When a release is indexed, its **previous release** is the nearest ancestor commit that is

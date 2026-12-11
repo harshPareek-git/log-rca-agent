@@ -5,11 +5,11 @@
     "shop": {"format": "%(asctime)s %(levelname)-5s [%(name)s] %(message)s", "datefmt": "%Y-%m-%d %H:%M:%S"}
   },
   "handlers": {
-    "stdout": {"class": "logging.StreamHandler", "formatter": "shop", "stream": "ext://sys.stdout"}
+    "stderr": {"class": "logging.StreamHandler", "formatter": "shop", "stream": "ext://sys.stderr"}
   },
   "loggers": {
-    "uvicorn": {"handlers": ["stdout"], "level": "INFO", "propagate": false},
+    "uvicorn": {"handlers": ["stderr"], "level": "INFO", "propagate": false},
     "uvicorn.error": {"level": "INFO"},
-    "uvicorn.access": {"handlers": ["stdout"], "level": "INFO", "propagate": false}
+    "uvicorn.access": {"handlers": ["stderr"], "level": "INFO", "propagate": false}
   }
 }

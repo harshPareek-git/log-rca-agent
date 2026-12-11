@@ -36,7 +36,8 @@ async def create_incident(body: IncidentCreate, session: DbSession, driver: Opti
     await session.commit()
     if driver is not None:  # mirror it to the graph now (the worker's periodic mirror would, too)
         repo_ids = await runtime_queries.repo_ids_by_name(session)
-        await runtime.try_upsert(driver, incidents=[runtime.incident_row(incident, repo_ids)])
+        await runtime.try_upsert(driver, runtime.origin_of(session),
+                                 incidents=[runtime.incident_row(incident, repo_ids)])
     response.headers["Location"] = f"/incidents/{incident.id}"  # where the new resource lives
     return incident
 

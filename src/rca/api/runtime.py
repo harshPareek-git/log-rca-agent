@@ -27,7 +27,7 @@ async def create_service(body: ServiceCreate, session: DbSession, driver: GraphD
     except db.DuplicateService:
         raise HTTPException(status.HTTP_409_CONFLICT, f"a service named {body.name!r} already exists") from None
     await session.commit()
-    await runtime.try_upsert(driver, services=[runtime.service_row(service, repo)])
+    await runtime.try_upsert(driver, runtime.origin_of(session), services=[runtime.service_row(service, repo)])
     response.headers["Location"] = f"/services/{service.name}"
     return ServiceOut(id=service.id, name=service.name, repo=repo.name, created_at=service.created_at)
 
@@ -51,7 +51,8 @@ async def record_deployment(body: DeploymentCreate, session: DbSession, driver: 
     deployment = await db.create_deployment(session, service, env=body.env, ref=body.ref, sha=sha,
                                             deployed_at=body.deployed_at or datetime.now(UTC))
     await session.commit()
-    await runtime.try_upsert(driver, deployments=[runtime.deployment_row(deployment, service, repo)])
+    await runtime.try_upsert(driver, runtime.origin_of(session),
+                             deployments=[runtime.deployment_row(deployment, service, repo)])
     return DeploymentOut(id=deployment.id, service=service.name, env=deployment.env, ref=deployment.ref,
                          sha=deployment.sha, deployed_at=deployment.deployed_at)
 
