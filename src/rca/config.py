@@ -3,11 +3,12 @@
 Field names match env vars case-insensitively: openrouter_api_key <- OPENROUTER_API_KEY.
 """
 
+import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, SecretStr, ValidationError
+from pydantic import Field, SecretStr, ValidationError, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # src/rca/config.py -> parents[0]=src/rca, [1]=src, [2]=project root
@@ -72,6 +73,19 @@ class Settings(DatabaseSettings):
     github_token: SecretStr | None = None
     github_api_url: str = "https://api.github.com"
     github_timeout_s: float = Field(default=15.0, gt=0, le=120)
+    # Extra redaction rules (regexes) on top of rca.agent.redaction's built-in ones, as a JSON list:
+    # REDACT_PATTERNS='["cust-[0-9]{6}"]'. Every match becomes [REDACTED:custom].
+    redact_patterns: list[str] = Field(default_factory=list)
+
+    @field_validator("redact_patterns")
+    @classmethod
+    def _valid_regexes(cls, patterns: list[str]) -> list[str]:
+        for p in patterns:
+            try:
+                re.compile(p)
+            except re.error as e:
+                raise ValueError(f"redact pattern {p!r} is not a valid regex: {e}") from None
+        return patterns
     # Neo4j: the code knowledge graph. Defaults: deploy/docker-compose.yml's service.
     neo4j_url: str = "bolt://127.0.0.1:7687"
     neo4j_user: str = "neo4j"

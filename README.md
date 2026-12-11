@@ -898,6 +898,25 @@ The pack also holds:
 - `changed_without_errors`;
 - `warnings` for any source that was missing.
 
+## Redaction
+
+`rca/agent/redaction.py` removes personal data and secrets from every tool output before the
+model or the evidence store sees it. Each finding becomes `[REDACTED:<kind>]`.
+
+| Kind | What it catches |
+|---|---|
+| `email` | email addresses |
+| `bearer` | `Bearer` / `Basic` / `token` credentials |
+| `jwt` | JSON Web Tokens |
+| `card` | card numbers that pass the Luhn check |
+| `api_key` | Anthropic, OpenAI and OpenRouter, GitHub, AWS, Stripe, Slack, Google and GitLab keys |
+| `secret` | values of `password=`, `api_key:`, `client_secret` and similar |
+| `url_credentials` | passwords in URLs |
+| `private_key` | PEM private-key blocks |
+
+Rules never match a placeholder, so redacting twice changes nothing. Add your own rules as
+regexes with `REDACT_PATTERNS='["cust-[0-9]{6}"]'`; an invalid regex is a startup error.
+
 ## Git history
 
 When a release is indexed, its **previous release** is the nearest ancestor commit that is
