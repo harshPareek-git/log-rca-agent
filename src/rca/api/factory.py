@@ -17,6 +17,7 @@ from rca.api.routes import router
 from rca.config import Settings, get_settings
 from rca.db.session import make_engine, make_session_factory
 from rca.graph.driver import make_driver
+from rca.graph.embeddings import make_embedder
 from rca.logging_setup import configure_logging
 
 logger = structlog.get_logger(__name__)
@@ -31,6 +32,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.job_queue = None  # arq Redis pool, opened on first use (see deps.get_job_queue)
     app.state.job_queue_lock = asyncio.Lock()
     app.state.neo4j = make_driver(app.state.settings)  # lazy, like the engine
+    app.state.embedder = make_embedder(app.state.settings)  # the model loads on first search
     logger.info("app started", env=app.state.settings.env)
     try:
         yield

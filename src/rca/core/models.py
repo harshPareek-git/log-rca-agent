@@ -274,3 +274,14 @@ class SourceLines(BaseModel):
     start_line: int
     end_line: int
     lines: list[str]  # lines start_line..end_line of the file at that release
+
+
+class SearchHit(BaseModel):
+    symbol: GraphSymbol
+    score: float  # cosine similarity of the question and the symbol's code, 0..1
+
+
+class SearchResults(BaseModel):
+    release: str
+    model: str
+    items: list[SearchHit]

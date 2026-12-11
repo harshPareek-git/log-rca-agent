@@ -22,3 +22,6 @@ samples/shop/logs/
 
 # Repo checkouts made by the sync worker (settings.repo_cache_dir)
 .cache/
+
+# MCP server audit log (settings: logs/mcp-audit.jsonl)
+logs/mcp-audit.jsonl

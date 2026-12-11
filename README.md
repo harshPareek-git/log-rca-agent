@@ -109,7 +109,10 @@ src/rca/
 │   ├── driver.py      make_driver(settings)
 │   ├── store.py       schema, load_release() / load_release_incremental(), release_graph()
 │   ├── queries.py     GraphReader: release-pinned lookups, BFS callers/callees, paths, flows, changes
-│   └── indexer.py     GraphIndexer: parse a checkout (full or incremental), load it as a release
+│   ├── service.py     shared by the HTTP API and the MCP server: repo lookup, pinned reader, source, search
+│   ├── embeddings.py  one vector per unique symbol body (fastembed or hash), Neo4j vector index, search
+│   └── indexer.py     GraphIndexer: parse a checkout (full or incremental), load it as a release, embed
+├── mcp_server.py      the graph tools as an MCP server (streamable HTTP, bearer token, audit log)
 ├── core/              logic: no FastAPI, reusable from scripts, workers, a CLI
 │   ├── analysis.py    analyze(): prompt, LLM call, validation, retry
 │   ├── log_reader.py  read_window() and search() over the log file
@@ -257,6 +260,10 @@ Settings are read from environment variables, then `.env` in the project root (e
 | `NEO4J_URL` | no | `bolt://127.0.0.1:7687` | The code graph (the compose service by default) |
 | `OVERLAY_FILE` | no | `overlay.yaml` | Curated cross-service links (optional; see overlay.example.yaml) |
 | `NEO4J_USER` / `NEO4J_PASSWORD` | no | `neo4j` / `rca-dev-password` | Neo4j login. The password is a `SecretStr` |
+| `EMBEDDINGS` | no | `fastembed` | `fastembed` (local ONNX model, downloaded once to `.cache/models`), `hash` (token hashing, for tests) or `off` |
+| `EMBEDDING_MODEL` | no | `BAAI/bge-small-en-v1.5` | The fastembed model (384 dimensions) |
+| `MCP_TOKEN` | for the MCP server | | Bearer token clients must send (16+ characters). Pass it in the environment; don't put it in `.env` files you share |
+| `MCP_HOST` / `MCP_PORT` | no | `127.0.0.1` / `8090` | Where the MCP server listens |
 | `RCA_GIT_TOKEN_<NAME>` | no | | Access tokens for private repos; a repo's `auth_ref` names one of these |
 
 A missing or invalid setting stops the app at startup with a message saying what to fix:
@@ -572,6 +579,7 @@ has it (otherwise `409` lists the candidates).
 | `GET impact?symbol=` | callers across services, the routes/topics that reach it, tests of it and its callers | `depth` ≤ 6, `limit` ≤ 500 |
 | `GET changes?from=&to=&kind=` | symbols added, removed or modified (code changed) between two releases | `limit` ≤ 500 |
 | `GET source?symbol=` or `?path=&start=&end=` | source lines at that release, from git objects | ≤ 400 lines |
+| `GET search?q=` | functions, classes and tests whose code matches a description (semantic search) | `limit` ≤ 50 |
 
 `cross_service=false` on callers/callees/flows keeps to plain `CALLS` edges. Results say
 `truncated: true` when a limit cut them short. `source` reads `git show <sha>:<path>` from the
@@ -587,7 +595,32 @@ curl "$B/changes?from=shop-v1&to=shop-v2"
 curl "$B/path?from=samples/shop/traffic.py::main&to=charge_card"
 # main -> POST /checkout -> checkout -> place_order -> charge_card
 curl "$B/source?symbol=charge_card&release=shop-v1"
+curl "$B/search?q=charge+the+customer+card"
+# charge_card first (score ~0.88)
 ```
+
+**Semantic search.** When a release is indexed, each function, class and test body is embedded
+once, keyed by `(model, content hash)`: a body that didn't change between releases (or exists in
+two repos) reuses its vector, so re-indexing embeds only changed bodies (the indexer reports
+`embedded` and `embeddings_reused`). Vectors live on `Body` nodes in a Neo4j cosine vector index
+(`body_embedding`); a search asks the index for nearest bodies and keeps those in the release.
+
+## MCP server
+
+The same queries as MCP tools, so Claude Code (or any MCP client) can explore the graph:
+`list_repos`, `find_symbol`, `callers`, `callees`, `path`, `flows`, `impact`, `changes`,
+`read_source`, `search_code`. Repos are named (`shop`), all tools are read-only, and limits
+match the HTTP API.
+
+```bash
+MCP_TOKEN=$(openssl rand -hex 24) uv run python -m rca.mcp_server   # http://127.0.0.1:8090/mcp
+claude mcp add --transport http rca http://127.0.0.1:8090/mcp --header "Authorization: Bearer $MCP_TOKEN"
+claude -p "What calls charge_card in repo shop?"
+# place_order (samples/shop/app.py:91) is the only caller
+```
+
+Requests without the token get `401`. Every tool call is appended to `logs/mcp-audit.jsonl`
+(time, tool, client = a hash of the token, arguments, ok/error, ms) and logged as `mcp tool call`.
 
 ## Sample logs
 

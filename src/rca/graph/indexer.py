@@ -4,7 +4,7 @@ import asyncio
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 import structlog
 from neo4j import AsyncDriver
@@ -12,7 +12,7 @@ from neo4j import AsyncDriver
 from rca.code.links import apply_overlay, detect_links, load_overlay
 from rca.code.parsers.crg import CrgParser
 from rca.config import Settings
-from rca.graph import store
+from rca.graph import embeddings, store
 from rca.repos import git
 
 logger = structlog.get_logger(__name__)
@@ -42,10 +42,14 @@ class GraphIndexer:
         self.driver = driver
         self.settings = settings
         self._schema_ready = False
+        self.embedder = embeddings.make_embedder(settings)
+        self.reports: list[dict[str, Any]] = []  # one per index() call, as logged (last 100)
 
     async def _ensure_schema(self) -> None:
         if not self._schema_ready:
             await store.ensure_schema(self.driver)
+            if self.embedder is not None:
+                await embeddings.ensure_index(self.driver)
             self._schema_ready = True
 
     async def has_release(self, repo_id: str, sha: str) -> bool:
@@ -89,7 +93,13 @@ class GraphIndexer:
         else:
             stats = await store.load_release(self.driver, repo_id=repo.id, repo_name=repo.name, sha=sha, refs=refs,
                                              result=result)
-        logger.info("release indexed", sha=sha, refs=refs, mode="incremental" if base else "full", base_sha=base,
+        embedded = reused = 0
+        if self.embedder is not None:
+            embedded, reused = await embeddings.embed_bodies(self.driver, self.embedder, checkout, result.nodes)
+        report: dict[str, Any] = dict(embedded=embedded, embeddings_reused=reused,
+                    sha=sha, refs=refs, mode="incremental" if base else "full", base_sha=base,
                     changed_files=None if changed is None else len(changed), parsed_files=result.parsed_files,
                     nodes=stats.nodes, edges=stats.edges, parse_seconds=parse_seconds,
                     load_seconds=stats.seconds, links=len(result.links), dropped=result.dropped)
+        self.reports = [*self.reports[-99:], report]
+        logger.info("release indexed", **report)

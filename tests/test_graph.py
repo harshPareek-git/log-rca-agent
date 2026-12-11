@@ -202,19 +202,16 @@ SHOP_TRAFFIC = (PROJECT_ROOT / "samples" / "shop" / "traffic.py").read_text()
 
 
 async def test_a_one_file_commit_reparses_only_that_file(synced_shop, neo4j_driver):
-    from structlog.testing import capture_logs
-
     repo, origin, ctx = synced_shop
     commit(origin, {"samples/shop/traffic.py": SHOP_TRAFFIC}, "add traffic generator")
     assert await sync_repo(ctx, str(repo.id)) == "synced"
     before_sha = git(origin, "rev-parse", "main")
 
     commit(origin, {"samples/shop/traffic.py": SHOP_TRAFFIC.replace("def main", "def main_entry")}, "rename")
-    with capture_logs() as logs:
-        assert await sync_repo(ctx, str(repo.id)) == "synced"
+    assert await sync_repo(ctx, str(repo.id)) == "synced"
     after_sha = git(origin, "rev-parse", "main")
 
-    [indexed] = [e for e in logs if e["event"] == "release indexed"]
+    indexed = ctx["indexer"].reports[-1]
     assert (indexed["mode"], indexed["base_sha"], indexed["changed_files"], indexed["parsed_files"]) == \
         ("incremental", before_sha, 1, 1)
     assert indexed["parse_seconds"] >= 0 and indexed["load_seconds"] >= 0  # timing is logged

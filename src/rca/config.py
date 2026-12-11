@@ -44,6 +44,14 @@ class Settings(DatabaseSettings):
     parser_bin: str = "code-review-graph"
     # Curated cross-service links that win over detection (see rca.code.links.overlay).
     overlay_file: Path | None = OVERLAY_FILE
+    # Semantic code search. fastembed: a local model (downloaded once); hash: no model, lexical
+    # only (tests); off: no embeddings.
+    embeddings: Literal["fastembed", "hash", "off"] = "fastembed"
+    embedding_model: str = "BAAI/bge-small-en-v1.5"
+    # MCP server (python -m rca.mcp). It refuses to start without a token.
+    mcp_token: SecretStr | None = None
+    mcp_host: str = "127.0.0.1"
+    mcp_port: int = 8090
     # Neo4j: the code knowledge graph. Defaults: deploy/docker-compose.yml's service.
     neo4j_url: str = "bolt://127.0.0.1:7687"
     neo4j_user: str = "neo4j"

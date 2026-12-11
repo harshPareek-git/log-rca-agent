@@ -14,6 +14,7 @@ from redis.exceptions import RedisError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from rca.config import Settings
+from rca.graph.embeddings import Embedder
 from rca.jobs import QUEUE_NAME
 
 MISSING_LOG = "Log file not found. Run: uv run python scripts/gen_logs.py"
@@ -76,3 +77,11 @@ def get_graph_driver(request: Request) -> AsyncDriver:
 
 
 GraphDriver = Annotated[AsyncDriver, Depends(get_graph_driver)]
+
+
+def get_embedder(request: Request) -> Embedder | None:
+    embedder: Embedder | None = request.app.state.embedder
+    return embedder
+
+
+CodeEmbedder = Annotated[Embedder | None, Depends(get_embedder)]

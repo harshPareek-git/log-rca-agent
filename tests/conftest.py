@@ -8,6 +8,9 @@ so the rest of the suite still runs anywhere.
 import asyncio
 import os
 
+# Tests never download an embedding model: the deterministic hash embedder stands in for it.
+os.environ.setdefault("EMBEDDINGS", "hash")
+
 import pytest
 from alembic import command
 from alembic.config import Config
@@ -120,3 +123,61 @@ async def neo4j_driver():
                      "docker compose -f deploy/docker-compose.yml up -d")
     yield driver
     await driver.close()
+
+
+SHOP_DIR = PROJECT_ROOT / "samples" / "shop"
+SHOP_APP_V2 = (SHOP_DIR / "app.py").read_text()
+SHOP_APP_V1 = SHOP_APP_V2.replace('settings["timeout_seconds"]', 'settings["timeout_s"]')
+
+
+@pytest.fixture
+async def indexed_shop(db_session, neo4j_driver, tmp_path, require_service):
+    """A shop repo synced and indexed for real (git + code-review-graph + Neo4j + Postgres):
+    tags shop-v1 and shop-v2, then main, which adds traffic.py (it POSTs /checkout) and a second
+    place_order in util.py. Plus a registered repo that was never synced."""
+    import shutil
+    import uuid
+    from types import SimpleNamespace
+
+    from gitutil import commit, git, make_repo
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    from rca.config import Settings
+    from rca.core.models import RepoCreate
+    from rca.db.repos import create_repo
+    from rca.graph import store
+    from rca.graph.embeddings import HashEmbedder
+    from rca.graph.indexer import GraphIndexer
+    from rca.repos.sync import sync_repo
+
+    if shutil.which("code-review-graph") is None:
+        require_service("code-review-graph not installed; run: uv tool install code-review-graph==2.4.0")
+    app_path = "samples/shop/app.py"
+    origin = make_repo(tmp_path / "origin", {app_path: SHOP_APP_V1})
+    git(origin, "tag", "shop-v1")
+    commit(origin, {app_path: SHOP_APP_V2}, "shop: use clearer name for payment timeout setting")
+    git(origin, "tag", "shop-v2")
+    commit(origin, {"samples/shop/traffic.py": (SHOP_DIR / "traffic.py").read_text(),
+                    "samples/shop/util.py": "def place_order():\n    pass\n"})
+
+    repo = await create_repo(db_session, RepoCreate(name="shop", url=str(origin), subdir="samples/shop",
+                                                    release_pattern="shop-v*"))
+    idle = await create_repo(db_session, RepoCreate(name="never-synced", url=str(origin)))
+    await db_session.commit()
+    settings = Settings(_env_file=None, openrouter_api_key="test-key", repo_cache_dir=tmp_path / "repos",
+                        graph_cache_dir=tmp_path / "graphs", embeddings="hash")
+    session_factory = async_sessionmaker(bind=db_session.bind, join_transaction_mode="create_savepoint",
+                                         expire_on_commit=False)
+    indexer = GraphIndexer(neo4j_driver, settings)
+    # Bodies are shared by every repo using the same model; a model name of its own keeps this
+    # test's embedding counts independent of what earlier runs left in Neo4j.
+    indexer.embedder = HashEmbedder(f"hash-test-{uuid.uuid4().hex[:8]}")
+    ctx = {"session_factory": session_factory, "settings": settings, "indexer": indexer, "job_id": "test"}
+    assert await sync_repo(ctx, str(repo.id)) == "synced"
+    yield SimpleNamespace(
+        repo=repo, idle=idle, origin=origin, settings=settings, ctx=ctx, session_factory=session_factory,
+        embedder=indexer.embedder,
+        shas={r: git(origin, "rev-parse", r) for r in ("shop-v1", "shop-v2", "main")},
+        index_logs=indexer.reports)
+    await store.delete_repo(neo4j_driver, str(repo.id))
+    await neo4j_driver.execute_query("MATCH (b:Body {model: $m}) DELETE b", m=indexer.embedder.name)

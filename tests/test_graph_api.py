@@ -1,53 +1,20 @@
 """The code graph API over a real synced repo (git + code-review-graph + Neo4j + Postgres):
 release pinning, limits, cross-service paths, changes between releases, and the source jail."""
-import shutil
-
 import httpx
 import pytest
-from gitutil import commit, git, make_repo
-from sqlalchemy.ext.asyncio import async_sessionmaker
+from conftest import SHOP_APP_V2 as V2
 
 from rca.api.deps import get_db_session, get_graph_driver
 from rca.api.factory import create_app
-from rca.config import PROJECT_ROOT, Settings
-from rca.core.models import RepoCreate
-from rca.db.repos import create_repo
-from rca.graph import store
-from rca.graph.indexer import GraphIndexer
-from rca.repos.sync import sync_repo
 
 pytestmark = pytest.mark.anyio
-SHOP = PROJECT_ROOT / "samples" / "shop"
 APP = "samples/shop/app.py"
-V2 = (SHOP / "app.py").read_text()
-V1 = V2.replace('settings["timeout_seconds"]', 'settings["timeout_s"]')
 
 
 @pytest.fixture
-async def api(db_session, neo4j_driver, tmp_path, require_service):
-    """shop-v1, shop-v2, then main (adds traffic.py, which POSTs /checkout, and a second
-    place_order in util.py), synced and indexed; an API client on top."""
-    if shutil.which("code-review-graph") is None:
-        require_service("code-review-graph not installed; run: uv tool install code-review-graph==2.4.0")
-    origin = make_repo(tmp_path / "origin", {APP: V1})
-    git(origin, "tag", "shop-v1")
-    commit(origin, {APP: V2})
-    git(origin, "tag", "shop-v2")
-    commit(origin, {"samples/shop/traffic.py": (SHOP / "traffic.py").read_text(),
-                    "samples/shop/util.py": "def place_order():\n    pass\n"})
-
-    repo = await create_repo(db_session, RepoCreate(name="shop", url=str(origin), subdir="samples/shop",
-                                                    release_pattern="shop-v*"))
-    idle = await create_repo(db_session, RepoCreate(name="never-synced", url=str(origin)))
-    await db_session.commit()
-    settings = Settings(_env_file=None, openrouter_api_key="test-key", repo_cache_dir=tmp_path / "repos",
-                        graph_cache_dir=tmp_path / "graphs")
-    ctx = {"session_factory": async_sessionmaker(bind=db_session.bind, join_transaction_mode="create_savepoint",
-                                                 expire_on_commit=False),
-           "settings": settings, "indexer": GraphIndexer(neo4j_driver, settings), "job_id": "test"}
-    assert await sync_repo(ctx, str(repo.id)) == "synced"
-
-    app = create_app(settings)
+async def api(indexed_shop, db_session, neo4j_driver):
+    """An API client over the synced shop repo (see conftest.indexed_shop)."""
+    app = create_app(indexed_shop.settings)
 
     async def session():
         yield db_session
@@ -55,11 +22,10 @@ async def api(db_session, neo4j_driver, tmp_path, require_service):
     app.dependency_overrides[get_db_session] = session
     app.dependency_overrides[get_graph_driver] = lambda: neo4j_driver
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
-        client.base = f"/repos/{repo.id}/graph"
-        client.idle = f"/repos/{idle.id}/graph"
-        client.shas = {r: git(origin, "rev-parse", r) for r in ("shop-v1", "shop-v2", "main")}
+        client.base = f"/repos/{indexed_shop.repo.id}/graph"
+        client.idle = f"/repos/{indexed_shop.idle.id}/graph"
+        client.shas = indexed_shop.shas
         yield client
-    await store.delete_repo(neo4j_driver, str(repo.id))
 
 
 def names(items):
