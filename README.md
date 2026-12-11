@@ -728,6 +728,24 @@ settings unset and the pod's own ServiceAccount is used. Names and selectors are
 before sending, and lists are capped at 500 items. The cluster uses about 600 MB;
 `kind delete cluster --name rca` removes it.
 
+**GitHub** (`connectors/github.py`):
+
+```python
+async with GitHubClient.from_settings(settings, "owner/repo") as gh:
+    changes = await gh.changes_between("shop-v1", "shop-v2")   # commits oldest first, each with its diff
+    await gh.prs_for_commit(changes.commits[-1].sha)          # the PR(s) containing it
+    await gh.commit_diff(sha, path="samples/shop/app.py")     # one file's patch
+```
+
+For the sample: `changes_between("shop-v1", "shop-v2")` returns f590dc1, "shop: use clearer
+name for payment timeout setting", whose patch replaces `settings["timeout_s"]` with
+`settings["timeout_seconds"]`. Use a read-only token in `GITHUB_TOKEN`: a fine-grained token
+with Contents and Pull requests set to read, or a workflow's `GITHUB_TOKEN`, which is what CI's
+test uses. `repo_slug(url)` turns a registered repo's URL into `owner/repo`. Refs and shas are
+validated before sending. At most 50 commits get diffs (the newest), and patches over 20,000
+characters are cut (`patch_truncated`). GitHub's 250-commit compare limit is reported as
+`truncated`.
+
 ## Runtime layer
 
 Services, deployments and incidents live in Postgres and are mirrored into the graph, where they

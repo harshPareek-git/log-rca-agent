@@ -68,6 +68,10 @@ class Settings(DatabaseSettings):
     k8s_ca_file: Path | None = None
     k8s_namespace: str = "default"
     k8s_timeout_s: float = Field(default=10.0, gt=0, le=120)
+    # GitHub (read-only token: contents and pull requests, read).
+    github_token: SecretStr | None = None
+    github_api_url: str = "https://api.github.com"
+    github_timeout_s: float = Field(default=15.0, gt=0, le=120)
     # Neo4j: the code knowledge graph. Defaults: deploy/docker-compose.yml's service.
     neo4j_url: str = "bolt://127.0.0.1:7687"
     neo4j_user: str = "neo4j"

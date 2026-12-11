@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: read  # this workflow only reads the code
+  pull-requests: read  # the GitHub connector's test looks up the PR for a commit
 
 concurrency:
   # A new push to the same branch/PR cancels the run that's still going for the old commit.
@@ -84,3 +85,5 @@ jobs:
 
       - name: Test (pytest)
         run: uv run pytest -v -rs
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}  # read-only (see permissions): the GitHub connector's real test
