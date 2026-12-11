@@ -64,7 +64,8 @@ def remote_head(url: str, ref: str, token: str | None = None) -> str:
     """The commit `ref` (a branch, a tag, or a full sha) points to on the remote, without cloning."""
     if SHA_RE.match(ref):
         return ref
-    out = run_git("ls-remote", "--", url, ref, f"refs/heads/{ref}", f"refs/tags/{ref}",
+    # "<ref>^{}" makes git also list the commit an annotated tag points to.
+    out = run_git("ls-remote", "--", url, ref, f"refs/heads/{ref}", f"refs/tags/{ref}", f"refs/tags/{ref}^{{}}",
                   token=token, timeout=120)
     refs: dict[str, str] = {}
     for line in out.splitlines():
@@ -98,9 +99,38 @@ def sync_checkout(url: str, dest: Path, ref: str, token: str | None = None) -> s
         run_git("fetch", "--quiet", "--prune", "--tags", "--force", "origin", cwd=dest, token=token)
 
     sha = resolve(dest, ref)
+    checkout(dest, sha)
+    return sha
+
+
+def checkout(dest: Path, sha: str) -> None:
+    """Put the working tree exactly at `sha` (detached), removing untracked files."""
     run_git("checkout", "--quiet", "--detach", "--force", sha, cwd=dest)
     run_git("clean", "-fdq", cwd=dest)  # not -x: keeps ignored tool folders like .code-review-graph
-    return sha
+
+
+MAX_RELEASE_TAGS = 50
+
+
+def remote_tags(url: str, pattern: str, token: str | None = None) -> dict[str, str]:
+    """{tag: commit sha} for the remote's tags matching a glob like "shop-v*" (newest names last,
+    at most MAX_RELEASE_TAGS). Annotated tags are peeled to the commit they point to."""
+    out = run_git("ls-remote", "--tags", "--", url, pattern, token=token, timeout=120)
+    tags: dict[str, str] = {}
+    for line in out.splitlines():
+        sha, _, name = line.partition("\t")
+        tag = name.removeprefix("refs/tags/")
+        if tag.endswith("^{}"):
+            tags[tag[:-3]] = sha  # the peeled commit wins over the tag object
+        else:
+            tags.setdefault(tag, sha)
+    ordered = sorted(tags.items(), key=lambda kv: _version_key(kv[0]))
+    return dict(ordered[-MAX_RELEASE_TAGS:])
+
+
+def _version_key(tag: str) -> list[tuple[int, int | str]]:
+    """Sort "v2" < "v10": numbers compare as numbers."""
+    return [(0, int(part)) if part.isdigit() else (1, part) for part in re.split(r"(\d+)", tag) if part]
 
 
 def resolve(checkout: Path, ref: str) -> str:

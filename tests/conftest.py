@@ -97,3 +97,26 @@ async def db_session(test_database_url):
         await transaction.rollback()
         await connection.close()
         await engine.dispose()
+
+
+@pytest.fixture
+async def neo4j_driver():
+    """A driver for the Neo4j from deploy/docker-compose.yml (or NEO4J_URL/NEO4J_PASSWORD).
+    Community edition has one database, so tests isolate by using fresh repo ids and cleaning up."""
+    from neo4j.exceptions import DriverError, Neo4jError
+
+    from rca.config import Settings
+    from rca.graph.driver import make_driver
+    from rca.graph.store import ensure_schema
+
+    settings = Settings(openrouter_api_key="test-key", _env_file=None)
+    driver = make_driver(settings)
+    try:
+        await driver.verify_connectivity()
+        await ensure_schema(driver)
+    except (DriverError, Neo4jError, OSError) as e:
+        await driver.close()
+        skip_or_fail(f"Neo4j not reachable ({e.__class__.__name__}); run: "
+                     "docker compose -f deploy/docker-compose.yml up -d")
+    yield driver
+    await driver.close()

@@ -1,7 +1,11 @@
 """The sync_repo background job: bring a repo's checkout up to date with its remote.
 
+A sync: ask the remote where the ref and the release tags (repo.release_pattern) point; if the
+checkout is already there and every one of those commits is in the graph, stop. Otherwise
+clone/fetch, then index each commit the graph doesn't have yet (parse + load into Neo4j).
+
 Run by the arq worker (rca.worker); tests call it directly with their own ctx, which must hold
-"session_factory" and "settings".
+"session_factory", "settings" and "indexer".
 """
 
 import asyncio
@@ -13,11 +17,14 @@ from pathlib import Path
 from typing import Any
 
 import structlog
+from neo4j.exceptions import DriverError, Neo4jError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from rca.code.parsers.base import ParserError
 from rca.config import Settings
 from rca.core.models import RepoSyncStatus
 from rca.db.models import Repo
+from rca.graph.indexer import Indexer, RepoRef
 from rca.repos import git
 
 SYNC_REPO = "sync_repo"
@@ -54,6 +61,7 @@ async def sync_repo(ctx: dict[str, Any], repo_id: str, ref: str | None = None,
     structlog.contextvars.bind_contextvars(job_id=ctx.get("job_id"), repo_id=repo_id, request_id=request_id)
     session_factory: async_sessionmaker[AsyncSession] = ctx["session_factory"]
     settings: Settings = ctx["settings"]
+    indexer: Indexer = ctx["indexer"]
 
     async with session_factory() as session:
         repo = await session.get(Repo, uuid.UUID(repo_id))
@@ -64,22 +72,47 @@ async def sync_repo(ctx: dict[str, Any], repo_id: str, ref: str | None = None,
         await session.commit()
         url, name, previous_sha = repo.url, repo.name, repo.synced_sha
         target_ref = ref or repo.default_branch
-        auth_ref = repo.auth_ref
+        auth_ref, release_pattern = repo.auth_ref, repo.release_pattern
+        repo_ref = RepoRef(repo_id, name, repo.subdir)
 
     dest = checkout_dir(settings, name)
     started = time.perf_counter()
+    indexed: list[str] = []
     try:
         token = _token(auth_ref)
         remote_sha = await asyncio.to_thread(git.remote_head, url, target_ref, token)
-        if remote_sha == previous_sha and (dest / ".git").is_dir() \
+        tags = await asyncio.to_thread(git.remote_tags, url, release_pattern, token) if release_pattern else {}
+        releases: dict[str, list[str]] = {}  # commit -> the refs naming it
+        for tag, tag_sha in tags.items():
+            releases.setdefault(tag_sha, []).append(tag)
+        missing = {s for s in {*releases, remote_sha} if not await indexer.has_release(repo_id, s)}
+        if remote_sha == previous_sha and not missing and (dest / ".git").is_dir() \
                 and await asyncio.to_thread(git.head, dest) == remote_sha:
             await _finish(session_factory, repo_id, remote_sha)
             logger.info("sync skipped: unchanged", sha=remote_sha, ref=target_ref)
             return "unchanged"
+
         sha = await asyncio.to_thread(git.sync_checkout, url, dest, target_ref, token)
-    except (git.GitError, SyncError) as e:
+        releases.setdefault(sha, []).append(target_ref)
+        # Recomputed against the commit actually checked out (the branch may have moved since).
+        missing = {s for s in releases if not await indexer.has_release(repo_id, s)}
+        # Releases in tag order; the target last, so the checkout ends where it should be.
+        for release_sha in [s for s in releases if s in missing and s != sha]:
+            await asyncio.to_thread(git.checkout, dest, release_sha)
+            await indexer.index(repo_ref, dest, release_sha, releases[release_sha])
+            indexed.append(release_sha)
+        if indexed:
+            await asyncio.to_thread(git.checkout, dest, sha)
+        if sha in missing:
+            await indexer.index(repo_ref, dest, sha, releases[sha])
+            indexed.append(sha)
+    except (git.GitError, SyncError, ParserError) as e:
         await _finish(session_factory, repo_id, None, error=str(e))
         logger.warning("sync failed", error=str(e))
+        return "failed"
+    except (Neo4jError, DriverError) as e:
+        await _finish(session_factory, repo_id, None, error=f"graph store: {e.__class__.__name__}: {e}"[:2000])
+        logger.warning("sync failed: graph store", error=e.__class__.__name__)
         return "failed"
     except BaseException as e:  # a bug, or cancellation (job timeout): mark failed, then re-raise
         await _finish(session_factory, repo_id, None, error=f"internal error: {e.__class__.__name__}")
@@ -87,7 +120,7 @@ async def sync_repo(ctx: dict[str, Any], repo_id: str, ref: str | None = None,
         raise
 
     await _finish(session_factory, repo_id, sha)
-    logger.info("sync done", sha=sha, previous_sha=previous_sha, ref=target_ref,
+    logger.info("sync done", sha=sha, previous_sha=previous_sha, ref=target_ref, indexed=indexed,
                 seconds=round(time.perf_counter() - started, 2))
     return "synced"
 

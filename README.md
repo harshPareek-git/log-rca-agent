@@ -95,15 +95,16 @@ src/rca/
 │   ├── middleware.py  request_id per request: on every log line and in X-Request-ID
 │   └── routes.py      /health, /logs/search, /rca; turns core errors into status codes
 ├── code/              reading source code into a graph (no database code here)
-│   ├── outline.py     functions/classes/methods with line ranges (ast)
-│   ├── indexer.py     index_repo(): a repo's files -> module/class/function node records
-│   ├── index_cli.py   `python -m rca.code.index_cli <path>`: index into Postgres
-│   ├── kinds.py       NodeKind, EdgeKind
+│   ├── outline.py     functions/classes/methods with line ranges (ast); the parser's test oracle
 │   └── parsers/       repo checkout -> normalized NodeRecord/EdgeRecord (see "Parsing a repo")
 │       ├── records.py     SymbolKind, RelKind, Provenance, NodeRecord, EdgeRecord, ParseResult
 │       ├── base.py        the Parser interface
 │       ├── crg.py         code-review-graph adapter: run it, convert its graph.db
 │       └── python_extras.py  ast: decorator start lines, FastAPI routes
+├── graph/             the code graph in Neo4j
+│   ├── driver.py      make_driver(settings)
+│   ├── store.py       schema, load_release() (versioned, idempotent), release_graph()
+│   └── indexer.py     GraphIndexer: parse a checkout, load it as a release
 ├── core/              logic: no FastAPI, reusable from scripts, workers, a CLI
 │   ├── analysis.py    analyze(): prompt, LLM call, validation, retry
 │   ├── log_reader.py  read_window() and search() over the log file
@@ -111,14 +112,13 @@ src/rca/
 │   └── models.py      Pydantic models: RCA, incident and repo request/response bodies
 ├── db/                Postgres: SQLAlchemy 2.0 async
 │   ├── base.py        declarative Base with a constraint naming convention
-│   ├── graph.py       store_nodes(): upsert a repo's nodes, delete stale ones (caller commits)
 │   ├── incidents.py   incident queries: create, get, list with filters (caller commits)
-│   ├── models.py      ORM tables: Incident, Node, Edge, Repo
+│   ├── models.py      ORM tables: Incident, Repo
 │   ├── repos.py       repo registry queries (caller commits)
 │   └── session.py     make_engine(), make_session_factory()
 └── repos/             registered git repos
     ├── git.py         safe git CLI wrappers: remote_head (ls-remote), sync_checkout (clone/fetch)
-    └── sync.py        sync_repo job: skip if the remote is unchanged, else clone/fetch + checkout
+    └── sync.py        sync_repo job: skip if unchanged, else clone/fetch and index new releases
 migrations/            Alembic: env.py (async, reads DATABASE_URL) and versions/
 alembic.ini            Alembic logging only; the rest is [tool.alembic] in pyproject.toml
 samples/shop/           sample service for the agent to investigate (tags shop-v1 good, shop-v2 broken)
@@ -129,14 +129,14 @@ scripts/
 ├── gen_logs.py        generates a fake log with a DB-timeout incident
 └── first_llm_call.py  RCA-4 one-off: summarize 20 lines with llm.complete()
 tests/
-├── conftest.py        fresh rca_test database per run (migrated); db_session rolled back per test
+├── conftest.py        fresh rca_test database per run (migrated); db_session rolled back per test;
+│                      neo4j_driver (skipped locally / failing in CI when Neo4j is down)
 ├── test_api.py        API tests, with the LLM call mocked
 ├── test_config.py     missing key fails fast; the key is never printed
 ├── test_db.py         Incident round trip, JSONB query, CHECK constraint, lifespan
-├── test_graph_store.py       db/graph.py: re-index adds nothing, updates in place, deletes stale
+├── test_graph.py      Neo4j: idempotent loads, shared symbols, graph as of a release; sync end to end
 ├── test_incident_queries.py  db/incidents.py: create, get, pagination, filters
 ├── test_incidents_api.py     /incidents endpoints: 201/404/422, pagination, filters
-├── test_indexer.py    qualified names, redefinitions, unparseable files, samples/shop
 ├── test_investigations.py    /investigate rules, the job, a real arq worker (burst mode)
 ├── test_logging.py    one request's JSON log lines share the X-Request-ID
 ├── test_outline.py    ast outline: methods, async, decorators, nested classes
@@ -172,11 +172,11 @@ tests/
 - Docker with Compose (Docker Desktop, or Colima + `docker-compose`), for Postgres and Redis.
   The current API doesn't use them yet.
 
-## Local services (Postgres + Redis)
+## Local services (Postgres, Redis, Neo4j)
 
 ```bash
 docker compose -f deploy/docker-compose.yml up -d    # start in the background
-docker compose -f deploy/docker-compose.yml ps       # wait until both show (healthy)
+docker compose -f deploy/docker-compose.yml ps       # wait until all show (healthy)
 docker compose -f deploy/docker-compose.yml down     # stop; data is kept (add -v to delete it)
 ```
 
@@ -184,10 +184,12 @@ docker compose -f deploy/docker-compose.yml down     # stop; data is kept (add -
 |---------|-------|---------|-------|
 | Postgres 17 | `pgvector/pgvector:pg17` | `127.0.0.1:5432`, user/password/db `rca` | pgvector available: `CREATE EXTENSION vector;` |
 | Redis 8 | `redis:8-alpine` | `127.0.0.1:6379` | append-only file on, so data survives restarts |
+| Neo4j 5 | `neo4j:5.26-community` | bolt `127.0.0.1:7687`, UI `127.0.0.1:7474`, user `neo4j` / `rca-dev-password` | the code graph |
 
-Data lives in the named volumes `rca_pgdata` and `rca_redisdata`. Both ports bind to localhost
-only. To change the credentials or ports, set `POSTGRES_USER`, `POSTGRES_PASSWORD`,
-`POSTGRES_DB`, `POSTGRES_PORT` or `REDIS_PORT` in your shell or in `deploy/.env` (gitignored).
+Data lives in the named volumes `rca_pgdata`, `rca_redisdata` and `rca_neo4jdata`. All ports
+bind to localhost only. To change the credentials or ports, set `POSTGRES_USER`,
+`POSTGRES_PASSWORD`, `POSTGRES_DB`, `POSTGRES_PORT`, `REDIS_PORT`, `NEO4J_PASSWORD`,
+`NEO4J_BOLT_PORT` or `NEO4J_HTTP_PORT` in your shell or in `deploy/.env` (gitignored).
 
 ```bash
 docker compose -f deploy/docker-compose.yml exec postgres psql -U rca -d rca   # SQL shell
@@ -243,6 +245,10 @@ Settings are read from environment variables, then `.env` in the project root (e
 | `DATABASE_URL` | no | `postgresql+asyncpg://rca:rca@127.0.0.1:5432/rca` | Postgres URL (the compose service by default). Held as a `SecretStr` |
 | `REDIS_URL` | no | `redis://127.0.0.1:6379/0` | Redis for the job queue (the compose service by default). Held as a `SecretStr` |
 | `REPO_CACHE_DIR` | no | `.cache/repos` | Where the worker clones registered repos (gitignored) |
+| `GRAPH_CACHE_DIR` | no | `.cache/graphs` | The parser's working data (code-review-graph's graph.db), per repo |
+| `PARSER_BIN` | no | `code-review-graph` | The parser executable (`uv tool install code-review-graph==2.4.0`) |
+| `NEO4J_URL` | no | `bolt://127.0.0.1:7687` | The code graph (the compose service by default) |
+| `NEO4J_USER` / `NEO4J_PASSWORD` | no | `neo4j` / `rca-dev-password` | Neo4j login. The password is a `SecretStr` |
 | `RCA_GIT_TOKEN_<NAME>` | no | | Access tokens for private repos; a repo's `auth_ref` names one of these |
 
 A missing or invalid setting stops the app at startup with a message saying what to fix:
@@ -382,8 +388,9 @@ curl -X POST 'localhost:8000/repos/<id>/sync?ref=shop-v1'  # a branch, tag or sh
 | `auth_ref` | for private repos: the *name* of an env var `RCA_GIT_TOKEN_...` holding the token |
 
 A sync first asks the remote for the ref's commit (`git ls-remote`); if the checkout is already
-at it, nothing happens (`sync skipped: unchanged` in the worker log). Otherwise it clones (first
-time) or fetches, then checks out that commit. One sync per repo at a time (job id `sync:<id>`).
+at it and every release is already in the code graph, nothing happens (`sync skipped: unchanged`
+in the worker log). Otherwise it clones (first time) or fetches, checks out that commit, and
+indexes each release the graph doesn't have yet (see "Code graph"). One sync per repo at a time (job id `sync:<id>`).
 Git never prompts, only https/ssh/file transports are allowed, and a token reaches git as an
 HTTP header through environment variables: never in the URL, `.git/config`, argv or logs.
 
@@ -417,37 +424,6 @@ samples/shop/app.py
 - Files with syntax errors are reported, the rest are still processed, and the exit code is 1.
 - `__pycache__` and hidden directories (such as `.venv`) are skipped.
 
-## Code graph
-
-The agent will answer "which code produced this log line, and what does it touch?" from a graph
-of the code stored in Postgres:
-
-- `nodes`: one row per module, class or function at one commit (`repo`, `sha`, `kind`,
-  `qualname` such as `app.Cart.add`, `path`, `start_line`, `end_line`, `attrs` JSONB).
-  Methods are `function` nodes with `attrs.method = true`.
-- `edges`: `src` -> `dst` with a `kind` (`contains`, `imports`, `calls`) and a `confidence`
-  between 0 and 1. Deleting a node deletes its edges. (Edges are filled in by later steps.)
-
-Index a directory (the sha is the git HEAD unless `--sha` is given):
-
-```bash
-uv run python -m rca.code.index_cli samples/shop --repo shop
-# indexed shop@67aedb9281b0: 13 nodes (13 new, 0 updated, 0 unchanged, 0 deleted)
-uv run python -m rca.code.index_cli samples/shop --repo shop
-# indexed shop@67aedb9281b0: 13 nodes (0 new, 0 updated, 13 unchanged, 0 deleted)
-```
-
-Re-indexing is safe: `(repo, sha, kind, qualname)` is unique, rows are upserted with
-`INSERT ... ON CONFLICT DO UPDATE` (identical rows are not rewritten, changed ones keep their
-id), and nodes whose code is gone are deleted. A name defined twice in one module (a property
-and its setter) is stored as `name` and `name#2`; a file that doesn't parse still gets its
-module node, with the error in `attrs.parse_error`.
-
-```sql
-SELECT qualname, path, start_line, end_line
-FROM nodes WHERE repo = 'shop' AND kind = 'function' ORDER BY path, start_line;
-```
-
 ## Parsing a repo
 
 A parser turns a checkout into normalized records: nodes (`file`, `class`, `function`, `test`,
@@ -472,6 +448,44 @@ names (or a unique class name, confidence 0.8); Python start lines that include 
 FastAPI routes as `endpoint` nodes with `HANDLES` edges; a `content_hash` per symbol (its source
 text, so a moved but unchanged function keeps its hash). The same input always gives identical
 output. crg's database lives outside the checkout (`--data-dir`).
+
+## Code graph (Neo4j)
+
+Every sync parses the commits the graph doesn't have yet and loads them into Neo4j as releases:
+the default branch's head, plus each tag matching the repo's `release_pattern` (the newest 50).
+
+```
+(:Repo {id, name})-[:HAS_RELEASE]->(:Release {uid, repo_id, sha, refs, parser, loaded_at})
+(:Release)-[:HAS {path, start_line, end_line, content_hash, attrs}]->(:Symbol {uid, repo_id, qualname, kind, name})
+(:Symbol)-[:CALLS|CONTAINS|IMPORTS|INHERITS|INJECTS|HANDLES|TESTED_BY|DEPENDS_ON_CONFIG
+           {releases: [sha, ...], confidence, provenance}]->(:Symbol)
+```
+
+A `Symbol` is one thing in the code (`uid` = `<repo id>|<qualname>`), shared by every release
+that has it; where it sits and what its code looks like in a release are on that release's
+`HAS`. So shop-v1 and shop-v2 share every function, and only `charge_card`'s `content_hash`
+differs between them. A code edge lists the releases it exists in. Loading the same release
+twice changes nothing (constraints + `MERGE`, one transaction per release).
+
+Open the browser UI at http://127.0.0.1:7474 (user `neo4j`, password `rca-dev-password`), or:
+
+```bash
+docker compose -f deploy/docker-compose.yml exec neo4j cypher-shell -u neo4j -p rca-dev-password
+```
+
+```cypher
+// the graph as of shop-v1: who calls charge_card in that release
+MATCH (r:Release) WHERE 'shop-v1' IN r.refs
+MATCH (r)-[:HAS]->(a:Symbol)-[e:CALLS]->(b:Symbol {name: 'charge_card'})<-[:HAS]-(r)
+WHERE r.sha IN e.releases
+RETURN a.name, b.name;
+
+// what changed between two releases
+MATCH (r1:Release) WHERE 'shop-v1' IN r1.refs
+MATCH (r2:Release) WHERE 'shop-v2' IN r2.refs
+MATCH (r1)-[h1:HAS]->(s:Symbol)<-[h2:HAS]-(r2) WHERE h1.content_hash <> h2.content_hash
+RETURN s.qualname;
+```
 
 ## Sample logs
 

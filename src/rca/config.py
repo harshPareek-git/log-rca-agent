@@ -15,6 +15,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 ENV_FILE = PROJECT_ROOT / ".env"
 LOG_FILE = PROJECT_ROOT / "logs" / "app.log"
 REPO_CACHE_DIR = PROJECT_ROOT / ".cache" / "repos"
+GRAPH_CACHE_DIR = PROJECT_ROOT / ".cache" / "graphs"
 
 
 class DatabaseSettings(BaseSettings):
@@ -37,6 +38,13 @@ class Settings(DatabaseSettings):
     redis_url: SecretStr = SecretStr("redis://127.0.0.1:6379/0")
     # Where the worker clones registered repos, one folder per repo name.
     repo_cache_dir: Path = REPO_CACHE_DIR
+    # The parser's working data (code-review-graph's graph.db), one folder per repo name.
+    graph_cache_dir: Path = GRAPH_CACHE_DIR
+    parser_bin: str = "code-review-graph"
+    # Neo4j: the code knowledge graph. Defaults: deploy/docker-compose.yml's service.
+    neo4j_url: str = "bolt://127.0.0.1:7687"
+    neo4j_user: str = "neo4j"
+    neo4j_password: SecretStr = SecretStr("rca-dev-password")
 
 
 class ConfigError(Exception):

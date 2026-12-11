@@ -11,6 +11,8 @@ from arq.connections import RedisSettings
 
 from rca.config import get_settings
 from rca.db.session import make_engine, make_session_factory
+from rca.graph.driver import make_driver
+from rca.graph.indexer import GraphIndexer
 from rca.jobs import INVESTIGATE, QUEUE_NAME, investigate_incident
 from rca.logging_setup import configure_logging
 from rca.repos.sync import SYNC_REPO, sync_repo
@@ -24,10 +26,13 @@ async def startup(ctx: dict[str, Any]) -> None:
     ctx["engine"] = make_engine(settings)
     ctx["session_factory"] = make_session_factory(ctx["engine"])
     ctx["settings"] = settings
+    ctx["neo4j"] = make_driver(settings)
+    ctx["indexer"] = GraphIndexer(ctx["neo4j"], settings)
 
 
 async def shutdown(ctx: dict[str, Any]) -> None:
     await ctx["engine"].dispose()
+    await ctx["neo4j"].close()
 
 
 class WorkerSettings:

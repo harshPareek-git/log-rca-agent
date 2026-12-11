@@ -31,6 +31,14 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U rca -d rca"
           --health-interval 5s --health-timeout 3s --health-retries 10
+      neo4j:
+        image: neo4j:5.26-community
+        env:
+          NEO4J_AUTH: neo4j/rca-dev-password  # throwaway CI graph, not a real secret
+        ports: ["7687:7687", "7474:7474"]
+        options: >-
+          --health-cmd "wget -qO /dev/null http://127.0.0.1:7474 || exit 1"
+          --health-interval 5s --health-timeout 3s --health-retries 30 --health-start-period 15s
       redis:
         image: redis:8-alpine
         ports: ["6379:6379"]

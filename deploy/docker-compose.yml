@@ -1,10 +1,11 @@
-# Local Postgres (with pgvector) and Redis for development.
+# Local Postgres (with pgvector), Redis and Neo4j for development.
 #   docker compose -f deploy/docker-compose.yml up -d     # start; wait for "healthy" in `ps`
 #   docker compose -f deploy/docker-compose.yml ps
 #   docker compose -f deploy/docker-compose.yml down      # stop; add -v to also delete the data
 #
-# Credentials default to rca/rca for local use. Override with POSTGRES_USER / POSTGRES_PASSWORD /
-# POSTGRES_DB in your shell or in deploy/.env (gitignored). Ports bind to 127.0.0.1 only, so
+# Credentials default to rca/rca (Postgres) and neo4j/rca-dev-password (Neo4j) for local use.
+# Override with POSTGRES_USER / POSTGRES_PASSWORD / POSTGRES_DB / NEO4J_PASSWORD in your shell or
+# in deploy/.env (gitignored). Ports bind to 127.0.0.1 only, so
 # nothing on your network can reach them.
 name: rca
 
@@ -43,6 +44,26 @@ services:
       retries: 10
     restart: unless-stopped
 
+  neo4j:
+    # The code knowledge graph. Community edition: one database ("neo4j").
+    image: neo4j:5.26-community
+    environment:
+      NEO4J_AUTH: neo4j/${NEO4J_PASSWORD:-rca-dev-password}  # password: at least 8 characters
+      NEO4J_server_memory_heap_max__size: 1G
+    ports:
+      - "127.0.0.1:${NEO4J_HTTP_PORT:-7474}:7474"  # browser UI: http://127.0.0.1:7474
+      - "127.0.0.1:${NEO4J_BOLT_PORT:-7687}:7687"  # bolt, what the app connects to
+    volumes:
+      - neo4jdata:/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO /dev/null http://127.0.0.1:7474 || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 15s
+    restart: unless-stopped
+
 volumes:
   pgdata:
   redisdata:
+  neo4jdata:

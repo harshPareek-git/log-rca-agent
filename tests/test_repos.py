@@ -153,10 +153,24 @@ def origin(tmp_path):
     return repo
 
 
+class FakeIndexer:
+    """Records which commits the sync job asks to index; no parser or Neo4j needed."""
+
+    def __init__(self):
+        self.loaded = {}
+
+    async def has_release(self, repo_id, sha):
+        return (repo_id, sha) in self.loaded
+
+    async def index(self, repo, checkout, sha, refs):
+        assert rgit.head(checkout) == sha  # the checkout must be at the commit being indexed
+        self.loaded[(repo.id, sha)] = refs
+
+
 @pytest.fixture
 def ctx(test_session_factory, tmp_path):
     return {"session_factory": test_session_factory, "settings": settings(repo_cache_dir=tmp_path / "cache"),
-            "job_id": "test"}
+            "indexer": FakeIndexer(), "job_id": "test"}
 
 
 async def register(db_session, **kw) -> Repo:
@@ -179,6 +193,8 @@ async def test_sync_clones_then_skips_unchanged_then_fetches_new_commits(db_sess
     assert repo.synced_sha == git(origin, "rev-parse", "HEAD") == rgit.head(checkout)
     assert (checkout / "app.py").exists()
     first_synced_at = repo.last_synced_at
+
+    assert ctx["indexer"].loaded == {(str(repo.id), repo.synced_sha): ["main"]}
 
     assert await sync_repo(ctx, str(repo.id)) == "unchanged"
     assert (await reload(db_session, repo.id)).synced_sha == repo.synced_sha
@@ -204,6 +220,32 @@ async def test_sync_a_tag_and_keep_tool_folders(db_session, ctx, origin):
     assert (checkout / "later.py").exists()
     assert not (checkout / "stray.txt").exists()
     assert (checkout / ".code-review-graph").is_dir()
+
+
+async def test_sync_indexes_release_tags_then_ends_on_the_branch(db_session, ctx, origin):
+    commit(origin, {"app.py": "def charge_card():\n    return 2\n"})
+    git(origin, "tag", "v2")
+    commit(origin, {"other.py": "y = 1\n"})
+    repo = await register(db_session, url=str(origin), release_pattern="v*")
+
+    assert await sync_repo(ctx, str(repo.id)) == "synced"
+
+    shas = {r: git(origin, "rev-parse", f"{r}^{{commit}}") for r in ("v1", "v2", "main")}
+    assert ctx["indexer"].loaded == {(str(repo.id), shas["v1"]): ["v1"], (str(repo.id), shas["v2"]): ["v2"],
+                                     (str(repo.id), shas["main"]): ["main"]}
+    assert rgit.head(ctx["settings"].repo_cache_dir / "shop") == shas["main"]
+
+    git(origin, "tag", "v2.1", "v2")  # a new tag on a commit already indexed: nothing to do
+    assert await sync_repo(ctx, str(repo.id)) == "unchanged"
+
+    # A release cut from a side branch while main didn't move: the sync still picks it up.
+    git(origin, "checkout", "-q", "-b", "hotfix", "v2")
+    commit(origin, {"app.py": "def charge_card():\n    return 3\n"})
+    git(origin, "tag", "v3")
+    git(origin, "checkout", "-q", "main")
+    assert await sync_repo(ctx, str(repo.id)) == "synced"
+    assert ctx["indexer"].loaded[(str(repo.id), git(origin, "rev-parse", "v3"))] == ["v3"]
+    assert rgit.head(ctx["settings"].repo_cache_dir / "shop") == shas["main"]
 
 
 async def test_sync_failures_are_recorded(db_session, ctx, tmp_path, monkeypatch):
