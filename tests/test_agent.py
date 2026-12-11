@@ -1,0 +1,175 @@
+"""The investigation agent end to end, with the model played by a fake Messages API (fake_claude):
+the SDK's tool runner, our tools, the evidence store and the transcript all run for real, over
+the synced shop (conftest.indexed_shop) and the v2 errors served by a fake Loki."""
+
+import json
+import re
+import uuid
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from fake_claude import FakeClaude, last_tool_results, text, tool_use
+from sqlalchemy.ext.asyncio import async_sessionmaker
+from test_stacktrace import V2_ERROR
+from test_suspects import fake_loki, ns
+
+from rca.agent.evidence import list_evidence
+from rca.agent.runner import FALLBACK_BETA, investigate
+from rca.core.models import IncidentCreate, RunStatus
+from rca.correlate.suspects import build_context_pack
+from rca.db import incidents as incident_queries
+from rca.db import runtime as db
+from rca.db.models import Investigation
+
+pytestmark = pytest.mark.anyio
+STARTED = datetime(2026, 12, 11, 17, 24, 37, tzinfo=UTC)
+CHARGE = "samples/shop/app.py::charge_card"
+ERRORS = [(ns(STARTED + timedelta(seconds=5 * i)), V2_ERROR) for i in range(6)]
+
+
+@pytest.fixture
+async def v2(indexed_shop, db_session, neo4j_driver):
+    """A service on the synced shop, v2 deployed 3 minutes before the incident; its context pack built."""
+    name = f"shop-{uuid.uuid4().hex[:8]}"
+    service, _ = await db.create_service(db_session, name, "shop")
+    await db.create_deployment(db_session, service, env="prod", ref="shop-v2", sha=indexed_shop.shas["shop-v2"],
+                               deployed_at=STARTED - timedelta(minutes=3))
+    incident = await incident_queries.create_incident(db_session, IncidentCreate(
+        title="checkout returns 500", service=name, started_at=STARTED))
+    async with fake_loki(ERRORS) as loki:
+        pack = await build_context_pack(incident, session=db_session, driver=neo4j_driver, k8s=None, loki=loki,
+                                        now=STARTED + timedelta(minutes=5))
+    incident.context_pack = pack.model_dump(mode="json")
+    await db_session.commit()
+    factory = async_sessionmaker(bind=db_session.bind, join_transaction_mode="create_savepoint",
+                                 expire_on_commit=False)
+    yield incident, factory
+    await neo4j_driver.execute_query("MATCH (s:Service {name: $name}) DETACH DELETE s", name=name)
+
+
+def body_of(result: str) -> dict:
+    return json.loads(result.split("\n", 1)[1])
+
+
+def investigator(service: str):
+    """Plays the model: search the errors, ask where the first one comes from, conclude."""
+    def script(body, turn):
+        if turn == 1:
+            assert "<context_pack>" in body["messages"][0]["content"]
+            return [text("Checking the errors."),
+                    tool_use("search_logs", {"logql": f'{{service="{service}", level="ERROR"}}',
+                                             "minutes_before": 5, "minutes_after": 10, "limit": 3}, 1)], "tool_use"
+        if turn == 2:
+            [result] = last_tool_results(body)
+            assert result.startswith("[E1] search_logs")
+            line = body_of(result)["lines"][0]["line"]
+            return [tool_use("find_log_source", {"log_line": line}, 2)], "tool_use"
+        [result] = last_tool_results(body)
+        assert result.startswith("[E2] find_log_source")
+        found = body_of(result)
+        top = found["tracebacks"][0]["culprit"]
+        return [text(f"Root cause: {top['function']} line {top['line']} raises KeyError 'timeout_seconds' [E1][E2]; "
+                     f"{found['log_statement']['function']} logs it as Checkout failed [E2].")], "end_turn"
+    return script
+
+
+async def test_the_agent_finds_the_v2_error_and_the_function_that_logs_it(v2, indexed_shop, db_session,
+                                                                         neo4j_driver):
+    incident, factory = v2
+    fake = FakeClaude(investigator(incident.service))
+    events = []
+
+    async def on_event(event):
+        events.append(event["type"])
+
+    async with fake_loki(ERRORS) as loki:
+        result = await investigate(incident.id, session_factory=factory, driver=neo4j_driver,
+                                   settings=indexed_shop.settings, client=fake.client(), on_event=on_event,
+                                   sources=(None, loki))
+    assert result.status is RunStatus.DONE and result.turns == 3
+    assert f"{CHARGE} line 79" in result.final_text and "samples/shop/app.py::place_order logs" in result.final_text
+
+    # what was sent: model, adaptive thinking, effort, cached system prompt, tools, refusal fallbacks
+    first = fake.requests[0]
+    assert first["model"] == "claude-opus-5-5" and first["thinking"] == {"type": "adaptive"}
+    assert first["output_config"] == {"effort": "high"}
+    assert first["system"][0]["cache_control"] == {"type": "ephemeral"}
+    assert [t["name"] for t in first["tools"]] == ["search_logs", "find_log_source"]
+    assert first["fallbacks"] == "default"
+
+    run = await db_session.get(Investigation, result.investigation_id)
+    await db_session.refresh(run)
+    assert run.status is RunStatus.DONE and run.finished_at is not None and run.stop_reason == "end_turn"
+    roles = [m["role"] for m in run.transcript]
+    assert roles == ["user", "assistant", "user", "assistant", "user", "assistant"]  # the full transcript
+    assert run.transcript[2]["content"][0]["type"] == "tool_result"
+    assert run.usage["input_tokens"] == 3000 and run.report["text"] == result.final_text
+    evidence = await list_evidence(db_session, result.investigation_id)
+    assert [(e.id, e.tool) for e in evidence] == [("E1", "search_logs"), ("E2", "find_log_source")]
+    assert events[0] == "started" and events[-1] == "finished" and events.count("evidence") == 2
+
+
+async def test_api_errors_fail_the_run_without_crashing(v2, indexed_shop, neo4j_driver, db_session):
+    import httpx2
+    from anthropic import AsyncAnthropic, DefaultAsyncHttpxClient
+
+    def handler(request):
+        return httpx2.Response(401, json={"type": "error", "error": {"type": "authentication_error",
+                                                                      "message": "invalid x-api-key"}})
+
+    client = AsyncAnthropic(api_key="bad", base_url="http://claude.test", max_retries=0,
+                            http_client=DefaultAsyncHttpxClient(transport=httpx2.MockTransport(handler)))
+    incident, factory = v2
+    result = await investigate(incident.id, session_factory=factory, driver=neo4j_driver,
+                               settings=indexed_shop.settings, client=client, sources=(None, None))
+    assert result.status is RunStatus.FAILED and result.stop_reason == "api_error:AuthenticationError"
+    run = await db_session.get(Investigation, result.investigation_id)
+    await db_session.refresh(run)
+    assert run.status is RunStatus.FAILED and "invalid x-api-key" in run.error
+
+
+def test_fallback_beta_name():
+    assert re.fullmatch(r"server-side-fallback-\d{4}-\d{2}-\d{2}", FALLBACK_BETA)
+
+
+async def test_the_job_runs_the_investigator_and_marks_the_incident(v2, db_session):
+    from rca import jobs
+    from rca.agent.runner import RunResult
+    from rca.core.models import InvestigationStatus
+
+    incident, factory = v2
+    calls = []
+
+    async def investigator(incident_id):
+        calls.append(incident_id)
+        return RunResult(investigation_id=uuid.uuid4(), status=RunStatus.FAILED if len(calls) == 2 else RunStatus.DONE)
+
+    ctx = {"session_factory": factory, "investigator": investigator}
+    assert await jobs.investigate_incident(ctx, str(incident.id)) == "done"
+    await db_session.refresh(incident)
+    assert incident.investigation_status is InvestigationStatus.DONE and calls == [incident.id]
+    incident.investigation_status = InvestigationStatus.QUEUED
+    await db_session.commit()
+    assert await jobs.investigate_incident(ctx, str(incident.id)) == "failed"
+    await db_session.refresh(incident)
+    assert incident.investigation_status is InvestigationStatus.FAILED
+
+
+@pytest.mark.parametrize("config_dir", ["missing", "empty"])
+async def test_no_credentials_is_a_clear_failure(v2, indexed_shop, neo4j_driver, db_session, monkeypatch, tmp_path,
+                                                 config_dir):
+    for var in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_PROFILE"):
+        monkeypatch.delenv(var, raising=False)
+    if config_dir == "missing":
+        monkeypatch.setenv("ANTHROPIC_CONFIG_DIR", str(tmp_path / "nowhere"))
+    else:  # a profile directory that has no credentials in it
+        (tmp_path / "cfg" / "configs").mkdir(parents=True)
+        (tmp_path / "cfg" / "configs" / "default.json").write_text("{}")
+        monkeypatch.setenv("ANTHROPIC_CONFIG_DIR", str(tmp_path / "cfg"))
+    incident, factory = v2
+    result = await investigate(incident.id, session_factory=factory, driver=neo4j_driver,
+                               settings=indexed_shop.settings, sources=(None, None))  # client from settings
+    assert (result.status, result.stop_reason) == (RunStatus.FAILED, "not_configured")
+    run = await db_session.get(Investigation, result.investigation_id)
+    await db_session.refresh(run)
+    assert "ant auth login" in run.error

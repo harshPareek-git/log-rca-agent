@@ -4,11 +4,13 @@ Importing this reads settings (env / .env) and fails fast on bad ones, like rca.
 The job code lives in rca.jobs, which tests import instead.
 """
 
+import uuid
 from typing import Any
 
 from arq import cron, func
 from arq.connections import RedisSettings
 
+from rca.agent.runner import RunResult, investigate
 from rca.config import get_settings
 from rca.correlate.deploy_timeline import snapshot_configs_job
 from rca.db.session import make_engine, make_session_factory
@@ -31,6 +33,12 @@ async def startup(ctx: dict[str, Any]) -> None:
     ctx["neo4j"] = make_driver(settings)
     ctx["indexer"] = GraphIndexer(ctx["neo4j"], settings)
 
+    async def investigator(incident_id: uuid.UUID) -> RunResult:
+        return await investigate(incident_id, session_factory=ctx["session_factory"], driver=ctx["neo4j"],
+                                 settings=settings)
+
+    ctx["investigator"] = investigator
+
 
 async def shutdown(ctx: dict[str, Any]) -> None:
     await ctx["engine"].dispose()
@@ -46,7 +54,7 @@ class WorkerSettings:
         func(
             investigate_incident,
             name=INVESTIGATE,
-            timeout=300,  # seconds; the job is cancelled (and marked failed) after this
+            timeout=1800,  # seconds; the job is cancelled (and marked failed) after this
             max_tries=1,  # no automatic retries yet; a failed investigation is marked failed
             keep_result=0,  # don't keep the result in Redis, so the same job id can run again later
         ),

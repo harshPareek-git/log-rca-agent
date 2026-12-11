@@ -939,6 +939,37 @@ curl -s localhost:8000/investigations/$RUN/evidence           # E1, E2, ...
 curl -s localhost:8000/investigations/$RUN/evidence/E2
 ```
 
+## Investigator agent
+
+Creating an incident queues the `investigate` job. The worker runs `rca.agent.runner.investigate`:
+
+1. Make sure the context pack exists (RCA-38) and open a new `Investigation` row.
+2. Send Claude a fixed system prompt (cached) plus a first message with the incident and its
+   context pack.
+3. Run the Anthropic SDK tool runner (`client.beta.messages.tool_runner`) with adaptive thinking
+   and `effort`. Every tool goes through the evidence store, so each call becomes an `E<n>`.
+4. Save the transcript and token usage after every turn. The run finishes `done` (the model
+   stopped), `incomplete` (the iteration cap was hit) or `failed`.
+
+The v1 tools are `search_logs(logql, minutes_before, minutes_after, limit)`, which queries Loki
+around the incident start, and `find_log_source(log_line)`, which maps a log line to the code
+that printed it.
+
+Credentials: run `ant auth login`, or set `ANTHROPIC_API_KEY`. If neither is present, the run
+fails at once with `stop_reason=not_configured`, and the incident is marked failed. It does not
+retry.
+
+| Setting | Default |
+|---|---|
+| `AGENT_MODEL` | `claude-opus-5-5` |
+| `AGENT_EFFORT` | `high` (`low` … `max`) |
+| `AGENT_MAX_TOKENS` | `16000` per response |
+| `AGENT_FALLBACKS` | `true` (server-side refusal fallback beta) |
+| `ANTHROPIC_BASE_URL` | unset (only for a proxy) |
+
+The tests replay scripted Claude responses through an `httpx` mock transport
+(`tests/fake_claude.py`), so CI never calls the API.
+
 ## Git history
 
 When a release is indexed, its **previous release** is the nearest ancestor commit that is

@@ -73,6 +73,14 @@ class Settings(DatabaseSettings):
     github_token: SecretStr | None = None
     github_api_url: str = "https://api.github.com"
     github_timeout_s: float = Field(default=15.0, gt=0, le=120)
+    # The investigation agent (rca.agent): Claude through the Anthropic SDK. Credentials: ANTHROPIC_API_KEY,
+    # or the SDK's own lookup (ANTHROPIC_AUTH_TOKEN, an `ant auth login` profile) when unset.
+    anthropic_api_key: SecretStr | None = None
+    anthropic_base_url: str | None = None
+    agent_model: str = "claude-opus-5-5"
+    agent_effort: Literal["low", "medium", "high", "xhigh", "max"] = "high"
+    agent_max_tokens: int = Field(default=16_000, ge=1024, le=128_000)  # per response
+    agent_fallbacks: bool = True  # server-side refusal fallbacks (beta), see rca.agent.runner
     # Extra redaction rules (regexes) on top of rca.agent.redaction's built-in ones, as a JSON list:
     # REDACT_PATTERNS='["cust-[0-9]{6}"]'. Every match becomes [REDACTED:custom].
     redact_patterns: list[str] = Field(default_factory=list)

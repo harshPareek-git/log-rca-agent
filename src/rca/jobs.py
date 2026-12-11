@@ -18,7 +18,7 @@ from rca.db.models import Incident
 QUEUE_NAME = "rca:queue"  # shared by the API (enqueue) and the worker (consume)
 INVESTIGATE = "investigate_incident"
 BUILD_CONTEXT = "build_context_pack"
-SIMULATED_WORK_SECONDS = 3.0  # stand-in for the real analysis, which comes in a later ticket
+SIMULATED_WORK_SECONDS = 3.0  # without an investigator in ctx (tests): stand-in for the agent
 
 logger = structlog.get_logger(__name__)
 
@@ -73,8 +73,16 @@ async def investigate_incident(ctx: dict[str, Any], incident_id: str, request_id
         await session.commit()
     logger.info("investigation started", attempt=ctx.get("job_try"))
 
+    investigator = ctx.get("investigator")  # the worker sets it (rca.worker); without it, simulated work
     try:
-        await asyncio.sleep(work_seconds)  # the real work goes here later
+        if investigator is None:
+            await asyncio.sleep(work_seconds)
+        else:
+            outcome = await investigator(uuid.UUID(incident_id))
+            if outcome.status.value == "failed":
+                await _set_investigation_status(session_factory, incident_id, InvestigationStatus.FAILED)
+                logger.error("investigation failed", stop_reason=outcome.stop_reason)
+                return "failed"
     except BaseException:  # includes cancellation, e.g. the job timing out
         await _set_investigation_status(session_factory, incident_id, InvestigationStatus.FAILED)
         logger.exception("investigation failed")
