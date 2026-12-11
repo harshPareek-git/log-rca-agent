@@ -16,6 +16,7 @@ ENV_FILE = PROJECT_ROOT / ".env"
 LOG_FILE = PROJECT_ROOT / "logs" / "app.log"
 REPO_CACHE_DIR = PROJECT_ROOT / ".cache" / "repos"
 GRAPH_CACHE_DIR = PROJECT_ROOT / ".cache" / "graphs"
+OVERLAY_FILE = PROJECT_ROOT / "overlay.yaml"
 
 
 class DatabaseSettings(BaseSettings):
@@ -41,6 +42,8 @@ class Settings(DatabaseSettings):
     # The parser's working data (code-review-graph's graph.db), one folder per repo name.
     graph_cache_dir: Path = GRAPH_CACHE_DIR
     parser_bin: str = "code-review-graph"
+    # Curated cross-service links that win over detection (see rca.code.links.overlay).
+    overlay_file: Path | None = OVERLAY_FILE
     # Neo4j: the code knowledge graph. Defaults: deploy/docker-compose.yml's service.
     neo4j_url: str = "bolt://127.0.0.1:7687"
     neo4j_user: str = "neo4j"

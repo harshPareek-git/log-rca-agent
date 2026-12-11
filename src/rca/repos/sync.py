@@ -20,6 +20,7 @@ import structlog
 from neo4j.exceptions import DriverError, Neo4jError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from rca.code.links.overlay import OverlayError
 from rca.code.parsers.base import ParserError
 from rca.config import Settings
 from rca.core.models import RepoSyncStatus
@@ -55,8 +56,9 @@ def _token(auth_ref: str | None) -> str | None:
 
 
 async def sync_repo(ctx: dict[str, Any], repo_id: str, ref: str | None = None,
-                    request_id: str | None = None) -> str:
-    """Returns "synced", "unchanged", "failed" or "missing"."""
+                    request_id: str | None = None, reindex: bool = False) -> str:
+    """Returns "synced", "unchanged", "failed" or "missing". reindex: parse and load the target
+    commit again even if the graph has it (e.g. after editing overlay.yaml)."""
     structlog.contextvars.clear_contextvars()
     structlog.contextvars.bind_contextvars(job_id=ctx.get("job_id"), repo_id=repo_id, request_id=request_id)
     session_factory: async_sessionmaker[AsyncSession] = ctx["session_factory"]
@@ -86,7 +88,7 @@ async def sync_repo(ctx: dict[str, Any], repo_id: str, ref: str | None = None,
         for tag, tag_sha in tags.items():
             releases.setdefault(tag_sha, []).append(tag)
         missing = {s for s in {*releases, remote_sha} if not await indexer.has_release(repo_id, s)}
-        if remote_sha == previous_sha and not missing and (dest / ".git").is_dir() \
+        if not reindex and remote_sha == previous_sha and not missing and (dest / ".git").is_dir() \
                 and await asyncio.to_thread(git.head, dest) == remote_sha:
             await _finish(session_factory, repo_id, remote_sha)
             logger.info("sync skipped: unchanged", sha=remote_sha, ref=target_ref)
@@ -96,6 +98,8 @@ async def sync_repo(ctx: dict[str, Any], repo_id: str, ref: str | None = None,
         releases.setdefault(sha, []).append(target_ref)
         # Recomputed against the commit actually checked out (the branch may have moved since).
         missing = {s for s in releases if not await indexer.has_release(repo_id, s)}
+        if reindex:
+            missing.add(sha)
         # Releases in tag order; the target last, so the checkout ends where it should be.
         for release_sha in [s for s in releases if s in missing and s != sha]:
             await asyncio.to_thread(git.checkout, dest, release_sha)
@@ -104,9 +108,9 @@ async def sync_repo(ctx: dict[str, Any], repo_id: str, ref: str | None = None,
         if indexed:
             await asyncio.to_thread(git.checkout, dest, sha)
         if sha in missing:
-            await indexer.index(repo_ref, dest, sha, releases[sha])
+            await indexer.index(repo_ref, dest, sha, releases[sha], full=reindex)
             indexed.append(sha)
-    except (git.GitError, SyncError, ParserError) as e:
+    except (git.GitError, SyncError, ParserError, OverlayError) as e:
         await _finish(session_factory, repo_id, None, error=str(e))
         logger.warning("sync failed", error=str(e))
         return "failed"

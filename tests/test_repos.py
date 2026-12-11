@@ -73,7 +73,8 @@ async def test_register_returns_201_and_enqueues_a_sync(api):
     assert body["sync_status"] == "pending"
     assert body["default_branch"] == "main"
     assert body["subdir"] == "samples/shop"
-    assert api.queue.calls == [(SYNC_REPO, (body["id"], None), {"request_id": "req-1"}, sync_job_id(body["id"]))]
+    assert api.queue.calls == [
+        (SYNC_REPO, (body["id"], None), {"request_id": "req-1", "reindex": False}, sync_job_id(body["id"]))]
 
 
 async def test_duplicate_name_is_409(api):
@@ -162,7 +163,7 @@ class FakeIndexer:
     async def has_release(self, repo_id, sha):
         return (repo_id, sha) in self.loaded
 
-    async def index(self, repo, checkout, sha, refs):
+    async def index(self, repo, checkout, sha, refs, *, full=False):
         assert rgit.head(checkout) == sha  # the checkout must be at the commit being indexed
         self.loaded[(repo.id, sha)] = refs
 

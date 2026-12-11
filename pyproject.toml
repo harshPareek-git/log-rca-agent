@@ -10,6 +10,7 @@ dependencies = [
     "neo4j>=6.4.1",
     "openai>=3.65.0",
     "pydantic-settings>=2.16.4",
+    "pyyaml>=6.0.4",
     "sqlalchemy[asyncio]>=2.1.10",
     "structlog>=26.1.0",
 ]
@@ -26,6 +27,7 @@ dev = [
     "mypy>=2.4.1",
     "pytest>=9.2.0",
     "ruff>=0.17.6",
+    "types-pyyaml>=6.0.12.20261206",
 ]
 
 [tool.ruff]

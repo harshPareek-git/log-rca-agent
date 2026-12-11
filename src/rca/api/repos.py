@@ -20,10 +20,10 @@ MAX_PAGE_SIZE = 100
 logger = structlog.get_logger(__name__)
 
 
-async def _enqueue_sync(queue: ArqRedis, repo_id: uuid.UUID, ref: str | None = None) -> bool:
+async def _enqueue_sync(queue: ArqRedis, repo_id: uuid.UUID, ref: str | None = None, reindex: bool = False) -> bool:
     """True if a new job was queued; False if one for this repo is already queued or running."""
     request_id = structlog.contextvars.get_contextvars().get("request_id")
-    job = await queue.enqueue_job(SYNC_REPO, str(repo_id), ref, request_id=request_id,
+    job = await queue.enqueue_job(SYNC_REPO, str(repo_id), ref, request_id=request_id, reindex=reindex,
                                   _job_id=sync_job_id(repo_id))
     return job is not None
 
@@ -75,13 +75,15 @@ async def sync_repo(
     repo_id: uuid.UUID, session: DbSession, queue: JobQueue, response: Response,
     ref: Annotated[str | None, Query(pattern=r"^[A-Za-z0-9._/-]{1,200}$",
                                      description="Branch, tag or sha; default: the default branch")] = None,
+    reindex: Annotated[bool, Query(description="Parse and load the commit again even if indexed "
+                                                "(e.g. after editing overlay.yaml)")] = False,
 ) -> SyncRequested:
     """Fetch the latest commits and check out `ref`. Unchanged remote: the job does nothing."""
     repo = await repo_queries.get_repo(session, repo_id)
     if repo is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"repo {repo_id} not found")
     try:
-        enqueued = await _enqueue_sync(queue, repo_id, ref)
+        enqueued = await _enqueue_sync(queue, repo_id, ref, reindex)
     except (OSError, RedisError) as e:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "job queue unavailable") from e
     if not enqueued:

@@ -9,6 +9,7 @@ from typing import Protocol
 import structlog
 from neo4j import AsyncDriver
 
+from rca.code.links import apply_overlay, detect_links, load_overlay
 from rca.code.parsers.crg import CrgParser
 from rca.config import Settings
 from rca.graph import store
@@ -30,8 +31,9 @@ class RepoRef:
 class Indexer(Protocol):
     async def has_release(self, repo_id: str, sha: str) -> bool: ...
 
-    async def index(self, repo: RepoRef, checkout: Path, sha: str, refs: list[str]) -> None:
-        """Parse `checkout` (which must be at `sha`) and store it as that release."""
+    async def index(self, repo: RepoRef, checkout: Path, sha: str, refs: list[str], *, full: bool = False) -> None:
+        """Parse `checkout` (which must be at `sha`) and store it as that release. full: re-parse
+        everything instead of only what changed since the last parse."""
         ...
 
 
@@ -50,7 +52,7 @@ class GraphIndexer:
         await self._ensure_schema()
         return await store.has_release(self.driver, repo_id, sha)
 
-    async def index(self, repo: RepoRef, checkout: Path, sha: str, refs: list[str]) -> None:
+    async def index(self, repo: RepoRef, checkout: Path, sha: str, refs: list[str], *, full: bool = False) -> None:
         """Incremental when the parser's last parsed commit is a release already in the graph:
         only files changed since then are re-parsed and rewritten. Otherwise a full parse."""
         await self._ensure_schema()
@@ -60,7 +62,7 @@ class GraphIndexer:
 
         base = marker.read_text().strip() if marker.exists() else None
         changed: list[str] | None = None
-        if base and base != sha and await self.has_release(repo.id, base):
+        if base and not full and base != sha and await self.has_release(repo.id, base):
             try:
                 changed = await asyncio.to_thread(git.changed_files, checkout, base, sha, repo.subdir)
             except git.GitError:
@@ -75,6 +77,10 @@ class GraphIndexer:
         result = await asyncio.to_thread(parser.parse, checkout, repo.subdir, base_sha=base)
         marker.write_text(sha)
         parse_seconds = round(time.perf_counter() - started, 2)
+        overlay = load_overlay(self.settings.overlay_file)  # read each time: edits apply on the next index
+        await asyncio.to_thread(detect_links, checkout, result)
+        for warning in apply_overlay(repo.name, result, overlay):
+            logger.warning(warning)
 
         if base is not None and changed is not None:
             stats = await store.load_release_incremental(
@@ -86,4 +92,4 @@ class GraphIndexer:
         logger.info("release indexed", sha=sha, refs=refs, mode="incremental" if base else "full", base_sha=base,
                     changed_files=None if changed is None else len(changed), parsed_files=result.parsed_files,
                     nodes=stats.nodes, edges=stats.edges, parse_seconds=parse_seconds,
-                    load_seconds=stats.seconds, dropped=result.dropped)
+                    load_seconds=stats.seconds, links=len(result.links), dropped=result.dropped)

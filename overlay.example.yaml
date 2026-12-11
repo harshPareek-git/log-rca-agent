@@ -1,0 +1,13 @@
+# Curated cross-service links. Copy to overlay.yaml (or point OVERLAY_FILE elsewhere).
+# Rows here win over what the detectors found; applied when a release is indexed, so after an
+# edit run: curl -X POST 'localhost:8000/repos/<id>/sync?reindex=true'
+#
+# kind: CALLS_HTTP | HANDLED_BY | PRODUCES | CONSUMED_BY | READS | WRITES
+# to:   "http:<METHOD> <path>" | "topic:<name>" | "db:<name>"
+links:
+  - repo: shop
+    symbol: samples/shop/traffic.py::main
+    kind: CALLS_HTTP
+    to: "http:POST /checkout"
+    note: example only; the detector already finds this one
+suppress: []

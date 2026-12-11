@@ -6,6 +6,11 @@ Model (one Symbol per thing in the code, shared by every release that contains i
     (:Release)-[:HAS {path, start_line, end_line, content_hash, attrs}]->(:Symbol {uid, repo_id, qualname, kind, name})
     (:Symbol)-[:CALLS|CONTAINS|... {releases: [sha, ...], confidence, provenance}]->(:Symbol)
 
+Cross-service links go through shared interface nodes (:Interface:HttpRoute|Topic|Database {uid}),
+following the flow of a request: (caller)-[:CALLS_HTTP]->(route)-[:HANDLED_BY]->(handler),
+(producer)-[:PRODUCES]->(topic)-[:CONSUMED_BY]->(consumer), (code)-[:READS|WRITES]->(database);
+with {releases, confidence, provenance, evidence} like code edges.
+
 Symbol.uid is "<repo id>|<qualname>", so a function keeps its node across releases; where it is
 and what its code looks like in one release live on that release's HAS relationship. A code edge
 lists the releases it exists in. "The graph as of release X" is therefore: the symbols X HAS,
@@ -19,18 +24,29 @@ from typing import Any, LiteralString
 
 from neo4j import AsyncDriver, AsyncManagedTransaction
 
-from rca.code.parsers.records import EdgeRecord, NodeRecord, ParseResult, RelKind, SymbolKind
+from rca.code.parsers.records import (
+    EdgeRecord,
+    InterfaceKind,
+    LinkKind,
+    NodeRecord,
+    ParseResult,
+    RelKind,
+    SymbolKind,
+)
 from rca.graph.driver import DATABASE
 
 BATCH = 2000
 # Cypher can't take a relationship type as a parameter, so types are formatted into the query
 # text, only ever from this fixed set.
 REL_TYPES: frozenset[str] = frozenset(k.value for k in RelKind)
+LINK_TYPES: frozenset[str] = frozenset(k.value for k in LinkKind)
+INTERFACE_LABELS: frozenset[str] = frozenset(k.value for k in InterfaceKind)
 
 SCHEMA: list[LiteralString] = [
     "CREATE CONSTRAINT repo_id IF NOT EXISTS FOR (r:Repo) REQUIRE r.id IS UNIQUE",
     "CREATE CONSTRAINT release_uid IF NOT EXISTS FOR (r:Release) REQUIRE r.uid IS UNIQUE",
     "CREATE CONSTRAINT symbol_uid IF NOT EXISTS FOR (s:Symbol) REQUIRE s.uid IS UNIQUE",
+    "CREATE CONSTRAINT interface_uid IF NOT EXISTS FOR (i:Interface) REQUIRE i.uid IS UNIQUE",
     "CREATE INDEX symbol_repo IF NOT EXISTS FOR (s:Symbol) ON (s.repo_id)",
     "CREATE INDEX symbol_name IF NOT EXISTS FOR (s:Symbol) ON (s.name)",
     "CREATE INDEX release_repo_sha IF NOT EXISTS FOR (r:Release) ON (r.repo_id, r.sha)",
@@ -129,6 +145,7 @@ async def _load(tx: AsyncManagedTransaction, repo_id: str, repo_name: str, sha: 
     await _prune_nodes(tx, repo_id, sha, result)
     await _write_edges(tx, repo_id, sha, result.edges)
     await _prune_edges(tx, repo_id, sha, result)
+    await _write_links(tx, repo_id, sha, result)
 
 
 async def _load_incremental(tx: AsyncManagedTransaction, repo_id: str, repo_name: str, sha: str, refs: list[str],
@@ -161,6 +178,8 @@ async def _load_incremental(tx: AsyncManagedTransaction, repo_id: str, repo_name
     # 4. Anything the base had that this release doesn't (deleted files, edges that went away).
     await _prune_nodes(tx, repo_id, sha, result)
     await _prune_edges(tx, repo_id, sha, result)
+    # 5. Cross-service links are few: always written in full.
+    await _write_links(tx, repo_id, sha, result)
 
 
 async def _write_nodes(tx: AsyncManagedTransaction, repo_id: str, sha: str, nodes: list[NodeRecord]) -> None:
@@ -231,10 +250,57 @@ async def _prune_edges(tx: AsyncManagedTransaction, repo_id: str, sha: str, resu
     await tx.run("MATCH (s:Symbol {repo_id: $repo_id}) WHERE NOT ()-[:HAS]->(s) DETACH DELETE s", repo_id=repo_id)
 
 
+async def _write_links(tx: AsyncManagedTransaction, repo_id: str, sha: str, result: ParseResult) -> None:
+    by_label: dict[str, list[dict[str, str]]] = {}
+    for i in result.interfaces:
+        by_label.setdefault(i.kind.value, []).append({"uid": i.uid, "name": i.name})
+    for label, rows in by_label.items():
+        if label not in INTERFACE_LABELS:
+            raise ValueError(f"unknown interface label {label!r}")
+        await tx.run(f"""
+            UNWIND $rows AS row
+            MERGE (i:Interface {{uid: row.uid}})
+            SET i:{label}, i.kind = '{label}', i.name = row.name
+            """, rows=rows)
+
+    by_kind: dict[LinkKind, list[dict[str, Any]]] = {}
+    for link in result.links:
+        by_kind.setdefault(link.kind, []).append({
+            "symbol": symbol_uid(repo_id, link.symbol), "interface": link.interface,
+            "confidence": link.confidence, "provenance": link.provenance.value, "evidence": link.evidence,
+        })
+    for kind, rows in by_kind.items():
+        if kind.value not in LINK_TYPES:
+            raise ValueError(f"unknown link type {kind!r}")
+        pattern = f"(i)-[e:{kind.value}]->(s)" if kind.inbound else f"(s)-[e:{kind.value}]->(i)"
+        await tx.run(f"""
+            UNWIND $rows AS row
+            MATCH (s:Symbol {{uid: row.symbol}}), (i:Interface {{uid: row.interface}})
+            MERGE {pattern}
+            SET e.releases = CASE WHEN $sha IN coalesce(e.releases, []) THEN e.releases
+                                  ELSE coalesce(e.releases, []) + $sha END,
+                e.confidence = row.confidence, e.provenance = row.provenance, e.evidence = row.evidence
+            """, rows=rows, sha=sha)
+
+    keys = [f"{link.kind.value}|{symbol_uid(repo_id, link.symbol)}|{link.interface}" for link in result.links]
+    await tx.run(
+        """
+        MATCH (s:Symbol {repo_id: $repo_id})-[e]-(i:Interface)
+        WHERE type(e) IN $types AND $sha IN e.releases AND NOT (type(e) + '|' + s.uid + '|' + i.uid) IN $keys
+        SET e.releases = [x IN e.releases WHERE x <> $sha]
+        WITH e WHERE size(e.releases) = 0
+        DELETE e
+        """,
+        repo_id=repo_id, sha=sha, keys=keys, types=sorted(LINK_TYPES),
+    )
+    await tx.run("MATCH (i:Interface) WHERE NOT (i)--() DELETE i")
+
+
 RELEASE_GRAPH: LiteralString = """
 MATCH (r:Release {uid: $uid})-[h:HAS]->(s:Symbol)
 OPTIONAL MATCH (s)-[e]->(t:Symbol)<-[:HAS]-(r)
 WHERE r.sha IN e.releases
+WITH s, h, e, t ORDER BY s.qualname, type(e), t.qualname  // collect() keeps this order
 RETURN s.qualname AS qualname, s.kind AS kind, h.path AS path, h.start_line AS start_line,
        h.end_line AS end_line, h.content_hash AS content_hash,
        [x IN collect(CASE WHEN e IS NULL THEN NULL ELSE [type(e), t.qualname] END) WHERE x IS NOT NULL] AS edges
@@ -259,3 +325,4 @@ async def delete_repo(driver: AsyncDriver, repo_id: str) -> None:
         """,
         repo_id=repo_id, database_=DATABASE,
     )
+    await driver.execute_query("MATCH (i:Interface) WHERE NOT (i)--() DELETE i", database_=DATABASE)

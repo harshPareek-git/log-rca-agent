@@ -34,6 +34,48 @@ class Provenance(StrEnum):
     CURATED = "curated"  # written by a person (overlay.yaml)
 
 
+class InterfaceKind(StrEnum):
+    """Things services talk through. Shared by all repos: that is where two services meet."""
+
+    HTTP_ROUTE = "HttpRoute"  # uid "http:POST /orders/{}"
+    TOPIC = "Topic"  # uid "topic:orders.created"
+    DATABASE = "Database"  # uid "db:petclinic"
+
+
+class LinkKind(StrEnum):
+    """Code <-> interface relationships. Each points the way a request or data flows, so a call
+    chain across services is one directed path: caller -CALLS_HTTP-> route -HANDLED_BY-> handler."""
+
+    CALLS_HTTP = "CALLS_HTTP"  # symbol -> HttpRoute
+    HANDLED_BY = "HANDLED_BY"  # HttpRoute -> handler symbol
+    PRODUCES = "PRODUCES"  # symbol -> Topic
+    CONSUMED_BY = "CONSUMED_BY"  # Topic -> consumer symbol
+    READS = "READS"  # symbol -> Database
+    WRITES = "WRITES"  # symbol -> Database
+
+    @property
+    def inbound(self) -> bool:
+        """True when the relationship goes from the interface to the symbol."""
+        return self in (LinkKind.HANDLED_BY, LinkKind.CONSUMED_BY)
+
+
+@dataclass(frozen=True, slots=True)
+class InterfaceRecord:
+    kind: InterfaceKind
+    uid: str
+    name: str  # "POST /orders/{}", "orders.created", "petclinic"
+
+
+@dataclass(frozen=True, slots=True)
+class LinkRecord:
+    kind: LinkKind
+    symbol: str  # qualname of the code side
+    interface: str  # InterfaceRecord.uid
+    confidence: float
+    provenance: Provenance
+    evidence: str  # why we think so, e.g. 'httpx.post(f"{INVENTORY}/reserve") at app.py:42'
+
+
 @dataclass(frozen=True, slots=True)
 class NodeRecord:
     kind: SymbolKind
@@ -66,12 +108,17 @@ class ParseResult:
     # Files the parser actually (re)parsed this run, when it reports it: all of them for a full
     # build, only the changed ones for an incremental update.
     parsed_files: int | None = None
+    # Cross-service links, filled by rca.code.links after parsing.
+    interfaces: list[InterfaceRecord] = field(default_factory=list)
+    links: list[LinkRecord] = field(default_factory=list)
 
     def sort(self) -> "ParseResult":
         """Stable order, so the same input always gives identical output."""
         self.nodes.sort(key=lambda n: (n.path, n.start_line, n.kind, n.qualname))
         self.edges.sort(key=lambda e: (e.kind, e.src, e.dst))
         self.dropped = dict(sorted(self.dropped.items()))
+        self.interfaces.sort(key=lambda i: i.uid)
+        self.links.sort(key=lambda link: (link.kind, link.symbol, link.interface))
         return self
 
 

@@ -21,6 +21,7 @@ class Route:
 class PythonFacts:
     decorated_start: dict[int, int]  # def/class line -> first decorator line
     routes: list[Route]
+    router_names: list[str]  # module-level FastAPI()/APIRouter() variables, e.g. ["app", "router"]
 
 
 def analyze(source: str) -> PythonFacts | None:
@@ -45,7 +46,7 @@ def analyze(source: str) -> PythonFacts | None:
             if route is not None:
                 method, path = route
                 routes.append(Route(node.lineno, method, path))
-    return PythonFacts(decorated_start, routes)
+    return PythonFacts(decorated_start, routes, sorted(prefixes))
 
 
 def _router_prefixes(tree: ast.Module) -> dict[str, str]:

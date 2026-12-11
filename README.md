@@ -96,11 +96,14 @@ src/rca/
 │   └── routes.py      /health, /logs/search, /rca; turns core errors into status codes
 ├── code/              reading source code into a graph (no database code here)
 │   ├── outline.py     functions/classes/methods with line ranges (ast); the parser's test oracle
-│   └── parsers/       repo checkout -> normalized NodeRecord/EdgeRecord (see "Parsing a repo")
-│       ├── records.py     SymbolKind, RelKind, Provenance, NodeRecord, EdgeRecord, ParseResult
-│       ├── base.py        the Parser interface
-│       ├── crg.py         code-review-graph adapter: run it, convert its graph.db
-│       └── python_extras.py  ast: decorator start lines, FastAPI routes
+│   ├── parsers/       repo checkout -> normalized NodeRecord/EdgeRecord (see "Parsing a repo")
+│   │   ├── records.py     SymbolKind, RelKind, Provenance, NodeRecord, EdgeRecord, ParseResult
+│   │   ├── base.py        the Parser interface
+│   │   ├── crg.py         code-review-graph adapter: run it, convert its graph.db
+│   │   └── python_extras.py  ast: decorator start lines, FastAPI routes
+│   └── links/         cross-service links (see "Cross-service links")
+│       ├── detect.py      HTTP calls/routes, Kafka topics, databases (Python ast, Java regex)
+│       └── overlay.py     overlay.yaml: curated links that win over detection
 ├── graph/             the code graph in Neo4j
 │   ├── driver.py      make_driver(settings)
 │   ├── store.py       schema, load_release() / load_release_incremental(), release_graph()
@@ -135,6 +138,7 @@ tests/
 ├── test_config.py     missing key fails fast; the key is never printed
 ├── test_db.py         Incident round trip, JSONB query, CHECK constraint, lifespan
 ├── test_graph.py      Neo4j: idempotent loads, shared symbols, graph as of a release; sync end to end
+├── test_links.py      link detectors, overlay rules, two services joined through an HTTP route
 ├── test_incident_queries.py  db/incidents.py: create, get, pagination, filters
 ├── test_incidents_api.py     /incidents endpoints: 201/404/422, pagination, filters
 ├── test_investigations.py    /investigate rules, the job, a real arq worker (burst mode)
@@ -248,6 +252,7 @@ Settings are read from environment variables, then `.env` in the project root (e
 | `GRAPH_CACHE_DIR` | no | `.cache/graphs` | The parser's working data (code-review-graph's graph.db), per repo |
 | `PARSER_BIN` | no | `code-review-graph` | The parser executable (`uv tool install code-review-graph==2.4.0`) |
 | `NEO4J_URL` | no | `bolt://127.0.0.1:7687` | The code graph (the compose service by default) |
+| `OVERLAY_FILE` | no | `overlay.yaml` | Curated cross-service links (optional; see overlay.example.yaml) |
 | `NEO4J_USER` / `NEO4J_PASSWORD` | no | `neo4j` / `rca-dev-password` | Neo4j login. The password is a `SecretStr` |
 | `RCA_GIT_TOKEN_<NAME>` | no | | Access tokens for private repos; a repo's `auth_ref` names one of these |
 
@@ -377,6 +382,7 @@ curl -X POST localhost:8000/repos -H 'content-type: application/json' \
   -d '{"name": "spring-petclinic", "url": "https://github.com/spring-projects/spring-petclinic.git"}'
 curl localhost:8000/repos                                  # sync_status: pending -> syncing -> ready | failed
 curl -X POST 'localhost:8000/repos/<id>/sync?ref=shop-v1'  # a branch, tag or sha; default: default_branch
+curl -X POST 'localhost:8000/repos/<id>/sync?reindex=true' # parse + load again (e.g. after editing overlay.yaml)
 ```
 
 | Field | Meaning |
@@ -499,6 +505,46 @@ MATCH (r1:Release) WHERE 'shop-v1' IN r1.refs
 MATCH (r2:Release) WHERE 'shop-v2' IN r2.refs
 MATCH (r1)-[h1:HAS]->(s:Symbol)<-[h2:HAS]-(r2) WHERE h1.content_hash <> h2.content_hash
 RETURN s.qualname;
+```
+
+## Cross-service links
+
+Services meet through shared interface nodes. Each relationship points the way a request or
+data flows, so a call across services is one directed path:
+
+```
+(caller)-[:CALLS_HTTP]->(:HttpRoute {name: "POST /stock/{}/reserve"})-[:HANDLED_BY]->(handler in another repo)
+(producer)-[:PRODUCES]->(:Topic {name: "orders.created"})-[:CONSUMED_BY]->(consumer)
+(code)-[:READS|WRITES]->(:Database {name: "petclinic"})
+```
+
+(The ticket named the inbound ones EXPOSES and CONSUMES; they are stored as route→handler and
+topic→consumer so paths need no direction changes.) Paths are normalized so both sides meet:
+`/stock/{item}/reserve/` and `f"{BASE}/stock/{sku}/reserve"` are both `/stock/{}/reserve`.
+
+| Found by | What |
+|---|---|
+| the parser's endpoints | routes a service serves: Spring `@*Mapping`, FastAPI `@app/@router.<verb>` (with `APIRouter(prefix=...)`) |
+| Python `ast` | `x.get/post/...("/path" or f"{BASE}/path")`, `producer.send("topic")`, `KafkaConsumer("topic")`, `create_engine("...://.../db")` |
+| Java regex | RestTemplate `getForObject/postForEntity/exchange`, WebClient `.get().uri(...)`, `kafkaTemplate.send`, `@KafkaListener(topics=...)` |
+| Spring config | Spring Data repositories `READS`/`WRITES` the database named in `spring.datasource.url` (including `${ENV:default}`) |
+
+Every link carries `provenance` (`parsed` for routes from endpoints, `inferred` for detected calls,
+`curated` for overlay rows), a `confidence` and the `evidence` it came from, e.g.
+`httpx.post('{}/stock/{}/reserve') at services/checkout/app.py:11`. Known limits: a URL built in
+another function is seen only as `{}`; routes are matched by method and path, not host, so two
+services serving the same path (like `/health`) both match.
+
+**Overlay.** `overlay.yaml` (path: `OVERLAY_FILE`; see [overlay.example.yaml](overlay.example.yaml))
+adds links that detection can't see and wins over it: a row replaces every detected link of the
+same kind from that symbol; `suppress` rows delete one. It is applied when a release is indexed,
+so after editing it run `POST /repos/{id}/sync?reindex=true`.
+
+```cypher
+// a checkout call that ends in the inventory service's code
+MATCH p = (a:Symbol)-[:CALLS*0..3]->()-[:CALLS_HTTP]->(r:HttpRoute)-[:HANDLED_BY]->(h:Symbol)
+WHERE a.name = 'checkout' AND a.repo_id <> h.repo_id
+RETURN [n IN nodes(p) | coalesce(n.qualname, n.name)] AS path
 ```
 
 ## Sample logs
