@@ -98,6 +98,26 @@ class EdgeRecord:
     lines: tuple[int, ...] = ()  # where in src's file the relation appears (e.g. each call site)
 
 
+@dataclass(frozen=True, slots=True)
+class LogStatementRecord:
+    """One logger call: what it prints, as a template and as a regex that matches the message."""
+
+    symbol: str  # qualname of the function that logs (or the file, for module-level calls)
+    path: str
+    line: int
+    level: str  # DEBUG, INFO, WARNING, ERROR, CRITICAL (Java WARN -> WARNING, TRACE kept)
+    template: str  # as written, e.g. "payment failed for %s" or "payment failed for {}"
+    regex: str  # matches the formatted message, e.g. "payment failed for (.+)"
+    static: tuple[str, ...]  # literal words in the template, for a cheap prefilter
+    logger: str | None  # the logger's name when we can see it ("payment"), else None
+    language: str
+
+    @property
+    def key(self) -> str:
+        """Stable across releases while the function, level and message stay the same."""
+        return f"{self.symbol}|{self.level}|{self.template}"
+
+
 @dataclass
 class ParseResult:
     parser: str  # e.g. "code-review-graph 2.4.0"
@@ -111,6 +131,8 @@ class ParseResult:
     # Cross-service links, filled by rca.code.links after parsing.
     interfaces: list[InterfaceRecord] = field(default_factory=list)
     links: list[LinkRecord] = field(default_factory=list)
+    # Logger calls, filled by rca.code.logs after parsing.
+    log_statements: list[LogStatementRecord] = field(default_factory=list)
 
     def sort(self) -> "ParseResult":
         """Stable order, so the same input always gives identical output."""
@@ -119,6 +141,7 @@ class ParseResult:
         self.dropped = dict(sorted(self.dropped.items()))
         self.interfaces.sort(key=lambda i: i.uid)
         self.links.sort(key=lambda link: (link.kind, link.symbol, link.interface))
+        self.log_statements.sort(key=lambda s: (s.path, s.line, s.key))
         return self
 
 

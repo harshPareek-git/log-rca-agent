@@ -10,6 +10,7 @@ import structlog
 from neo4j import AsyncDriver
 
 from rca.code.links import apply_overlay, detect_links, load_overlay
+from rca.code.logs import detect_log_statements
 from rca.code.parsers.crg import CrgParser
 from rca.config import Settings
 from rca.graph import embeddings, store
@@ -83,6 +84,7 @@ class GraphIndexer:
         parse_seconds = round(time.perf_counter() - started, 2)
         overlay = load_overlay(self.settings.overlay_file)  # read each time: edits apply on the next index
         await asyncio.to_thread(detect_links, checkout, result)
+        await asyncio.to_thread(detect_log_statements, checkout, result)
         for warning in apply_overlay(repo.name, result, overlay):
             logger.warning(warning)
 
@@ -100,6 +102,7 @@ class GraphIndexer:
                     sha=sha, refs=refs, mode="incremental" if base else "full", base_sha=base,
                     changed_files=None if changed is None else len(changed), parsed_files=result.parsed_files,
                     nodes=stats.nodes, edges=stats.edges, parse_seconds=parse_seconds,
-                    load_seconds=stats.seconds, links=len(result.links), dropped=result.dropped)
+                    load_seconds=stats.seconds, links=len(result.links), log_statements=len(result.log_statements),
+                    dropped=result.dropped)
         self.reports = [*self.reports[-99:], report]
         logger.info("release indexed", **report)

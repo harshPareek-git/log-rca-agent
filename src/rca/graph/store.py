@@ -11,6 +11,10 @@ following the flow of a request: (caller)-[:CALLS_HTTP]->(route)-[:HANDLED_BY]->
 (producer)-[:PRODUCES]->(topic)-[:CONSUMED_BY]->(consumer), (code)-[:READS|WRITES]->(database);
 with {releases, confidence, provenance, evidence} like code edges.
 
+Logger calls (rca.code.logs) are LogStatement nodes, one per (function, level, message), shared by
+the releases that have them: (:Release)-[:HAS_LOG {path, line}]->(:LogStatement {uid, template,
+regex, static, level, logger}) and (:Symbol)-[:LOGS {releases}]->(:LogStatement).
+
 Symbol.uid is "<repo id>|<qualname>", so a function keeps its node across releases; where it is
 and what its code looks like in one release live on that release's HAS relationship. A code edge
 lists the releases it exists in. "The graph as of release X" is therefore: the symbols X HAS,
@@ -47,6 +51,8 @@ SCHEMA: list[LiteralString] = [
     "CREATE CONSTRAINT release_uid IF NOT EXISTS FOR (r:Release) REQUIRE r.uid IS UNIQUE",
     "CREATE CONSTRAINT symbol_uid IF NOT EXISTS FOR (s:Symbol) REQUIRE s.uid IS UNIQUE",
     "CREATE CONSTRAINT interface_uid IF NOT EXISTS FOR (i:Interface) REQUIRE i.uid IS UNIQUE",
+    "CREATE CONSTRAINT log_uid IF NOT EXISTS FOR (l:LogStatement) REQUIRE l.uid IS UNIQUE",
+    "CREATE INDEX log_repo IF NOT EXISTS FOR (l:LogStatement) ON (l.repo_id)",
     "CREATE INDEX symbol_repo IF NOT EXISTS FOR (s:Symbol) ON (s.repo_id)",
     "CREATE INDEX symbol_name IF NOT EXISTS FOR (s:Symbol) ON (s.name)",
     "CREATE INDEX release_repo_sha IF NOT EXISTS FOR (r:Release) ON (r.repo_id, r.sha)",
@@ -146,6 +152,7 @@ async def _load(tx: AsyncManagedTransaction, repo_id: str, repo_name: str, sha: 
     await _write_edges(tx, repo_id, sha, result.edges)
     await _prune_edges(tx, repo_id, sha, result)
     await _write_links(tx, repo_id, sha, result)
+    await _write_logs(tx, repo_id, sha, result)
 
 
 async def _load_incremental(tx: AsyncManagedTransaction, repo_id: str, repo_name: str, sha: str, refs: list[str],
@@ -178,8 +185,9 @@ async def _load_incremental(tx: AsyncManagedTransaction, repo_id: str, repo_name
     # 4. Anything the base had that this release doesn't (deleted files, edges that went away).
     await _prune_nodes(tx, repo_id, sha, result)
     await _prune_edges(tx, repo_id, sha, result)
-    # 5. Cross-service links are few: always written in full.
+    # 5. Cross-service links and log statements are few: always written in full.
     await _write_links(tx, repo_id, sha, result)
+    await _write_logs(tx, repo_id, sha, result)
 
 
 async def _write_nodes(tx: AsyncManagedTransaction, repo_id: str, sha: str, nodes: list[NodeRecord]) -> None:
@@ -296,6 +304,60 @@ async def _write_links(tx: AsyncManagedTransaction, repo_id: str, sha: str, resu
     await tx.run("MATCH (i:Interface) WHERE NOT (i)--() DELETE i")
 
 
+def log_uid(repo_id: str, key: str) -> str:
+    return f"{repo_id}|log|{key}"
+
+
+async def _write_logs(tx: AsyncManagedTransaction, repo_id: str, sha: str, result: ParseResult) -> None:
+    rows = [{"uid": log_uid(repo_id, s.key), "symbol": symbol_uid(repo_id, s.symbol), "path": s.path,
+             "line": s.line, "level": s.level, "template": s.template, "regex": s.regex, "static": list(s.static),
+             "logger": s.logger, "language": s.language} for s in result.log_statements]
+    params = {"release_uid": release_uid(repo_id, sha), "repo_id": repo_id, "sha": sha}
+    for i in range(0, len(rows), BATCH):
+        await tx.run(
+            """
+            MATCH (r:Release {uid: $release_uid})
+            UNWIND $rows AS row
+            MATCH (s:Symbol {uid: row.symbol})
+            MERGE (l:LogStatement {uid: row.uid})
+              ON CREATE SET l.repo_id = $repo_id
+            SET l.level = row.level, l.template = row.template, l.regex = row.regex, l.static = row.static,
+                l.logger = row.logger, l.language = row.language
+            MERGE (r)-[h:HAS_LOG]->(l)
+            SET h.path = row.path, h.line = row.line
+            MERGE (s)-[e:LOGS]->(l)
+            SET e.releases = CASE WHEN $sha IN coalesce(e.releases, []) THEN e.releases
+                                  ELSE coalesce(e.releases, []) + $sha END
+            """, params, rows=rows[i:i + BATCH])
+    uids = [row["uid"] for row in rows]
+    await tx.run("MATCH (:Release {uid: $release_uid})-[h:HAS_LOG]->(l) WHERE NOT l.uid IN $uids DELETE h",
+                 params, uids=uids)
+    await tx.run(
+        """
+        MATCH (:Symbol {repo_id: $repo_id})-[e:LOGS]->(l:LogStatement)
+        WHERE $sha IN e.releases AND NOT l.uid IN $uids
+        SET e.releases = [x IN e.releases WHERE x <> $sha]
+        WITH e WHERE size(e.releases) = 0
+        DELETE e
+        """, params, uids=uids)
+    await tx.run("MATCH (l:LogStatement {repo_id: $repo_id}) WHERE NOT ()-[:HAS_LOG]->(l) DETACH DELETE l", params)
+
+
+RELEASE_LOGS: LiteralString = """
+MATCH (r:Release {uid: $uid})-[h:HAS_LOG]->(l:LogStatement)<-[e:LOGS]-(s:Symbol)
+WHERE r.sha IN e.releases
+RETURN l.uid AS uid, l.level AS level, l.template AS template, l.regex AS regex, l.static AS static,
+       l.logger AS logger, l.language AS language, h.path AS path, h.line AS line, s.qualname AS symbol
+ORDER BY path, line
+"""
+
+
+async def release_logs(driver: AsyncDriver, repo_id: str, sha: str) -> list[dict[str, Any]]:
+    """Every log statement in one release, with the function that logs it."""
+    records, _, _ = await driver.execute_query(RELEASE_LOGS, uid=release_uid(repo_id, sha), database_=DATABASE)
+    return [dict(r) for r in records]
+
+
 RELEASE_GRAPH: LiteralString = """
 MATCH (r:Release {uid: $uid})-[h:HAS]->(s:Symbol)
 OPTIONAL MATCH (s)-[e]->(t:Symbol)<-[:HAS]-(r)
@@ -319,7 +381,7 @@ async def delete_repo(driver: AsyncDriver, repo_id: str) -> None:
     """Remove a repo's whole graph (used by tests; later by repo deletion)."""
     await driver.execute_query(
         """
-        MATCH (n) WHERE (n:Symbol OR n:Release) AND n.repo_id = $repo_id DETACH DELETE n
+        MATCH (n) WHERE (n:Symbol OR n:Release OR n:LogStatement) AND n.repo_id = $repo_id DETACH DELETE n
         WITH count(*) AS _
         MATCH (repo:Repo {id: $repo_id}) DETACH DELETE repo
         """,

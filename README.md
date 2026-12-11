@@ -102,6 +102,7 @@ src/rca/
 │   │   ├── base.py        the Parser interface
 │   │   ├── crg.py         code-review-graph adapter: run it, convert its graph.db
 │   │   └── python_extras.py  ast: decorator start lines, FastAPI routes
+│   ├── logs.py        logger calls -> templates -> regexes (see "Log templates")
 │   └── links/         cross-service links (see "Cross-service links")
 │       ├── detect.py      HTTP calls/routes, Kafka topics, databases (Python ast, Java regex)
 │       └── overlay.py     overlay.yaml: curated links that win over detection
@@ -604,6 +605,26 @@ once, keyed by `(model, content hash)`: a body that didn't change between releas
 two repos) reuses its vector, so re-indexing embeds only changed bodies (the indexer reports
 `embedded` and `embeddings_reused`). Vectors live on `Body` nodes in a Neo4j cosine vector index
 (`body_embedding`); a search asks the index for nearest bodies and keeps those in the release.
+
+## Log templates
+
+Each release's logger calls are found when it is indexed (`rca/code/logs.py`) and stored as
+`LogStatement` nodes: `(function)-[:LOGS {releases}]->(:LogStatement {template, regex, static,
+level, logger})`, with `(:Release)-[:HAS_LOG {path, line}]` saying where each one is in that
+release. A statement keeps its node while its function, level and message stay the same.
+
+| Written as | Template | Regex |
+|---|---|---|
+| Python `log.error("payment failed for %s", x)` | `payment failed for %s` | `payment failed for (.+)` |
+| `log.info("for {}".format(x))`, `log.info(f"for {x}")`, `log.info("for %s" % x)` | as written | `for (.+)` |
+| Java SLF4J `LOG.error("payment failed for {}", id)` | `payment failed for {}` | `payment failed for (.+)` |
+| Java `LOG.warn(String.format("code %d", c))`, `"a " + x + " b"` | as written / `a {} b` | `code (.+)`, `a (.+) b` |
+
+A logger is a variable assigned from `getLogger(...)` / `get_logger(...)` (its name is recorded:
+`getLogger("payment")` -> `payment`, `getLogger(__name__)` -> the module), or any receiver whose
+name contains "log". Levels are normalized (`warn` -> `WARNING`, `exception` -> `ERROR`). A message
+with no literal text (`log.info("%s", x)`) is skipped: it would match every line. `static` holds
+the template's literal words, for a cheap prefilter before trying regexes.
 
 ## MCP server
 
