@@ -125,7 +125,7 @@ src/rca/
 │   ├── models.py      ORM tables: Incident, Repo
 │   ├── repos.py       repo registry queries (caller commits)
 │   └── session.py     make_engine(), make_session_factory()
-└── repos/             registered git repos
+└── repos/             registered git repos; history.py: commits since the previous release, touched lines
     ├── git.py         safe git CLI wrappers: remote_head (ls-remote), sync_checkout (clone/fetch)
     └── sync.py        sync_repo job: skip if unchanged, else clone/fetch and index new releases
 migrations/            Alembic: env.py (async, reads DATABASE_URL) and versions/
@@ -625,6 +625,24 @@ A logger is a variable assigned from `getLogger(...)` / `get_logger(...)` (its n
 name contains "log". Levels are normalized (`warn` -> `WARNING`, `exception` -> `ERROR`). A message
 with no literal text (`log.info("%s", x)`) is skipped: it would match every line. `static` holds
 the template's literal words, for a cheap prefilter before trying regexes.
+
+## Git history
+
+When a release is indexed, its **previous release** is the nearest ancestor commit that is
+already indexed. The commits between the two (`git log prev..release -- <subdir>`, no merges, at
+most 200; a repo's first release keeps its last 50) become `Commit` nodes the release
+`INCLUDES`. Each commit's diff hunks (`git show -U0`) give the lines it touched; lines that later
+commits in the range moved are carried forward through `git diff <commit> <release>`, then
+intersected with the release's symbols: the innermost function, class or test containing a
+touched line gets `(symbol)-[:MODIFIED_BY {release, lines}]->(commit)`. Changes outside any
+symbol (imports, module code) are attributed to the file. In the sample, shop-v2 includes one
+commit, and it modified exactly `charge_card` (line 79).
+
+```cypher
+MATCH (r:Release)-[:INCLUDES]->(c:Commit)<-[e:MODIFIED_BY]-(s:Symbol)
+WHERE 'shop-v2' IN r.refs AND e.release = r.sha
+RETURN c.message, s.qualname, e.lines
+```
 
 ## MCP server
 

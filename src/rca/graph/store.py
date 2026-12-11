@@ -15,6 +15,10 @@ Logger calls (rca.code.logs) are LogStatement nodes, one per (function, level, m
 the releases that have them: (:Release)-[:HAS_LOG {path, line}]->(:LogStatement {uid, template,
 regex, static, level, logger}) and (:Symbol)-[:LOGS {releases}]->(:LogStatement).
 
+Git history (rca.repos.history): the commits since the previous release,
+(:Release {previous_sha})-[:INCLUDES]->(:Commit {uid, sha, author, time, message}), and
+(:Symbol)-[:MODIFIED_BY {release, lines}]->(:Commit) for each symbol a commit's hunks touched.
+
 Symbol.uid is "<repo id>|<qualname>", so a function keeps its node across releases; where it is
 and what its code looks like in one release live on that release's HAS relationship. A code edge
 lists the releases it exists in. "The graph as of release X" is therefore: the symbols X HAS,
@@ -52,6 +56,8 @@ SCHEMA: list[LiteralString] = [
     "CREATE CONSTRAINT symbol_uid IF NOT EXISTS FOR (s:Symbol) REQUIRE s.uid IS UNIQUE",
     "CREATE CONSTRAINT interface_uid IF NOT EXISTS FOR (i:Interface) REQUIRE i.uid IS UNIQUE",
     "CREATE CONSTRAINT log_uid IF NOT EXISTS FOR (l:LogStatement) REQUIRE l.uid IS UNIQUE",
+    "CREATE CONSTRAINT commit_uid IF NOT EXISTS FOR (c:Commit) REQUIRE c.uid IS UNIQUE",
+    "CREATE INDEX commit_sha IF NOT EXISTS FOR (c:Commit) ON (c.sha)",
     "CREATE INDEX log_repo IF NOT EXISTS FOR (l:LogStatement) ON (l.repo_id)",
     "CREATE INDEX symbol_repo IF NOT EXISTS FOR (s:Symbol) ON (s.repo_id)",
     "CREATE INDEX symbol_name IF NOT EXISTS FOR (s:Symbol) ON (s.name)",
@@ -343,6 +349,71 @@ async def _write_logs(tx: AsyncManagedTransaction, repo_id: str, sha: str, resul
     await tx.run("MATCH (l:LogStatement {repo_id: $repo_id}) WHERE NOT ()-[:HAS_LOG]->(l) DETACH DELETE l", params)
 
 
+def commit_uid(repo_id: str, sha: str) -> str:
+    return f"{repo_id}#{sha}"
+
+
+async def release_shas(driver: AsyncDriver, repo_id: str) -> set[str]:
+    records, _, _ = await driver.execute_query(
+        "MATCH (r:Release {repo_id: $repo_id}) RETURN r.sha AS sha", repo_id=repo_id, database_=DATABASE)
+    return {r["sha"] for r in records}
+
+
+async def write_history(driver: AsyncDriver, *, repo_id: str, sha: str, previous_sha: str | None,
+                        commits: list[dict[str, Any]]) -> None:
+    """Replace what release `sha` says about history. Each commit dict: sha, parents, author, time,
+    message, modified: [{symbol: qualname, lines: [int]}]."""
+    params = {"release_uid": release_uid(repo_id, sha), "repo_id": repo_id, "sha": sha, "previous": previous_sha}
+    rows = [{**c, "uid": commit_uid(repo_id, c["sha"]),
+             "modified": [{"symbol": symbol_uid(repo_id, m["symbol"]), "lines": m["lines"]} for m in c["modified"]]}
+            for c in commits]
+
+    async def tx_work(tx: AsyncManagedTransaction) -> None:
+        await tx.run(
+            """
+            MATCH (r:Release {uid: $release_uid}) SET r.previous_sha = $previous
+            WITH r OPTIONAL MATCH (r)-[i:INCLUDES]->(:Commit) DELETE i
+            """, params)
+        await tx.run(
+            "MATCH (:Symbol {repo_id: $repo_id})-[e:MODIFIED_BY {release: $sha}]->(:Commit) DELETE e", params)
+        await tx.run(
+            """
+            MATCH (r:Release {uid: $release_uid})
+            UNWIND $rows AS row
+            MERGE (c:Commit {uid: row.uid})
+              ON CREATE SET c.repo_id = $repo_id, c.sha = row.sha
+            SET c.parents = row.parents, c.author = row.author, c.time = datetime(row.time),
+                c.message = row.message
+            MERGE (r)-[:INCLUDES]->(c)
+            WITH c, row
+            UNWIND row.modified AS m
+            MATCH (s:Symbol {uid: m.symbol})
+            MERGE (s)-[e:MODIFIED_BY {release: $sha}]->(c)
+            SET e.lines = m.lines
+            """, params, rows=rows)
+        await tx.run("MATCH (c:Commit {repo_id: $repo_id}) WHERE NOT ()-[:INCLUDES]->(c) DETACH DELETE c", params)
+
+    async with driver.session(database=DATABASE) as session:
+        await session.execute_write(tx_work)
+
+
+RELEASE_COMMITS: LiteralString = """
+MATCH (r:Release {uid: $uid})-[:INCLUDES]->(c:Commit)
+OPTIONAL MATCH (s:Symbol)-[e:MODIFIED_BY {release: r.sha}]->(c)
+WITH c, s, e ORDER BY s.qualname
+RETURN c.sha AS sha, c.author AS author, toString(c.time) AS time, c.message AS message,
+       [x IN collect(CASE WHEN s IS NULL THEN NULL ELSE {symbol: s.qualname, lines: e.lines} END)
+        WHERE x IS NOT NULL] AS modified
+ORDER BY time DESC, sha
+"""
+
+
+async def release_commits(driver: AsyncDriver, repo_id: str, sha: str) -> list[dict[str, Any]]:
+    """The commits that went into a release (since the previous one), each with what it modified."""
+    records, _, _ = await driver.execute_query(RELEASE_COMMITS, uid=release_uid(repo_id, sha), database_=DATABASE)
+    return [dict(r) for r in records]
+
+
 RELEASE_LOGS: LiteralString = """
 MATCH (r:Release {uid: $uid})-[h:HAS_LOG]->(l:LogStatement)<-[e:LOGS]-(s:Symbol)
 WHERE r.sha IN e.releases
@@ -381,7 +452,7 @@ async def delete_repo(driver: AsyncDriver, repo_id: str) -> None:
     """Remove a repo's whole graph (used by tests; later by repo deletion)."""
     await driver.execute_query(
         """
-        MATCH (n) WHERE (n:Symbol OR n:Release OR n:LogStatement) AND n.repo_id = $repo_id DETACH DELETE n
+        MATCH (n) WHERE (n:Symbol OR n:Release OR n:LogStatement OR n:Commit) AND n.repo_id = $repo_id DETACH DELETE n
         WITH count(*) AS _
         MATCH (repo:Repo {id: $repo_id}) DETACH DELETE repo
         """,

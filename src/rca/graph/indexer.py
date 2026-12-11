@@ -12,13 +12,17 @@ from neo4j import AsyncDriver
 from rca.code.links import apply_overlay, detect_links, load_overlay
 from rca.code.logs import detect_log_statements
 from rca.code.parsers.crg import CrgParser
+from rca.code.parsers.records import NodeRecord, SymbolKind
 from rca.config import Settings
 from rca.graph import embeddings, store
-from rca.repos import git
+from rca.repos import git, history
 
 logger = structlog.get_logger(__name__)
 # Above this many changed files a full parse is about as fast and simpler to trust.
 MAX_INCREMENTAL_FILES = 500
+MAX_COMMITS = 200  # per release; more than this since the previous release is reported as truncated
+FIRST_RELEASE_COMMITS = 50  # a repo's first indexed release: only its most recent history
+MODIFIABLE = (SymbolKind.FUNCTION, SymbolKind.TEST, SymbolKind.CLASS)
 PARSED_MARKER = "parsed_sha"  # in the parser's data_dir: the commit its graph.db reflects
 
 
@@ -98,7 +102,9 @@ class GraphIndexer:
         embedded = reused = 0
         if self.embedder is not None:
             embedded, reused = await embeddings.embed_bodies(self.driver, self.embedder, checkout, result.nodes)
-        report: dict[str, Any] = dict(embedded=embedded, embeddings_reused=reused,
+        commits, truncated = await self._history(repo, checkout, sha, result.nodes)
+        report: dict[str, Any] = dict(commits=commits, commits_truncated=truncated, embedded=embedded,
+                    embeddings_reused=reused,
                     sha=sha, refs=refs, mode="incremental" if base else "full", base_sha=base,
                     changed_files=None if changed is None else len(changed), parsed_files=result.parsed_files,
                     nodes=stats.nodes, edges=stats.edges, parse_seconds=parse_seconds,
@@ -106,3 +112,35 @@ class GraphIndexer:
                     dropped=result.dropped)
         self.reports = [*self.reports[-99:], report]
         logger.info("release indexed", **report)
+
+    async def _history(self, repo: RepoRef, checkout: Path, sha: str, nodes: list[NodeRecord]) -> tuple[int, bool]:
+        """Commits since the previous release, and which symbols each one modified."""
+        known = await store.release_shas(self.driver, repo.id) - {sha}
+        previous = await asyncio.to_thread(history.previous_release, checkout, sha, known)
+        limit = MAX_COMMITS if previous else FIRST_RELEASE_COMMITS
+        commits, truncated = await asyncio.to_thread(history.commits_since, checkout, previous, sha, repo.subdir,
+                                                     limit)
+        rows = [{"sha": c.sha, "parents": c.parents, "author": c.author, "time": c.time, "message": c.message,
+                 "modified": modified_symbols(c.lines, nodes)} for c in commits]
+        await store.write_history(self.driver, repo_id=repo.id, sha=sha, previous_sha=previous, commits=rows)
+        return len(commits), truncated
+
+
+def modified_symbols(lines: dict[str, list[int]], nodes: list[NodeRecord]) -> list[dict[str, Any]]:
+    """Each touched line -> the innermost function/class/test containing it in this release; lines
+    outside any (imports, module code) -> the file."""
+    by_path: dict[str, list[NodeRecord]] = {}
+    files: dict[str, NodeRecord] = {}
+    for n in nodes:
+        if n.kind in MODIFIABLE:
+            by_path.setdefault(n.path, []).append(n)
+        elif n.kind is SymbolKind.FILE:
+            files[n.path] = n
+    hit: dict[str, list[int]] = {}
+    for path, touched in lines.items():
+        for line in touched:
+            inside = [n for n in by_path.get(path, []) if n.start_line <= line <= n.end_line]
+            owner = min(inside, key=lambda n: n.end_line - n.start_line) if inside else files.get(path)
+            if owner is not None:
+                hit.setdefault(owner.qualname, []).append(line)
+    return [{"symbol": q, "lines": sorted(set(ls))} for q, ls in sorted(hit.items())]
