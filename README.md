@@ -917,6 +917,28 @@ model or the evidence store sees it. Each finding becomes `[REDACTED:<kind>]`.
 Rules never match a placeholder, so redacting twice changes nothing. Add your own rules as
 regexes with `REDACT_PATTERNS='["cust-[0-9]{6}"]'`; an invalid regex is a startup error.
 
+## Evidence
+
+Every tool call an investigation makes is stored in Postgres as evidence. Each call gets an id
+(`E1`, `E2`, … in call order). The record holds the tool name, its arguments, the output the
+model got, the original size, a truncated flag, an error flag and the duration.
+`rca/agent/evidence.py` builds that output:
+
+1. Redact it.
+2. Serialise it (JSON for anything that isn't a string).
+3. Trim it to 8,000 characters, with a note telling the model to narrow the query.
+4. Return it as `[E12] <tool>\n<output>`. The report must cite these ids (RCA-43).
+
+A tool that fails with `ToolError` or a connector error still produces evidence, with
+`is_error` set and the reason as the output. The model can read it and try something else.
+
+```bash
+curl -s localhost:8000/incidents/$ID/investigations           # runs, newest first
+curl -s localhost:8000/investigations/$RUN                    # with transcript and report
+curl -s localhost:8000/investigations/$RUN/evidence           # E1, E2, ...
+curl -s localhost:8000/investigations/$RUN/evidence/E2
+```
+
 ## Git history
 
 When a release is indexed, its **previous release** is the nearest ancestor commit that is

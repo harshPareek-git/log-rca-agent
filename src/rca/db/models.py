@@ -6,9 +6,12 @@ from enum import StrEnum
 from typing import Any
 
 from sqlalchemy import (
+    Boolean,
     DateTime,
     Enum,
+    Float,
     ForeignKey,
+    Integer,
     String,
     Text,
     UniqueConstraint,
@@ -17,7 +20,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from rca.core.models import IncidentStatus, InvestigationStatus, RepoSyncStatus
+from rca.core.models import IncidentStatus, InvestigationStatus, RepoSyncStatus, RunStatus
 from rca.db.base import Base
 
 __all__ = ["Deployment", "Incident", "IncidentStatus", "InvestigationStatus", "Repo", "RepoSyncStatus", "Service"]
@@ -161,3 +164,57 @@ class ConfigSnapshot(Base):
 
     def __repr__(self) -> str:
         return f"<ConfigSnapshot {self.namespace}/{self.name} v{self.resource_version}>"
+
+
+class Investigation(Base):
+    """One agent run on an incident: the transcript, the report, what it cost."""
+
+    __tablename__ = "investigations"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        primary_key=True, default=uuid.uuid4, server_default=func.gen_random_uuid()
+    )
+    incident_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("incidents.id", ondelete="CASCADE"), index=True)
+    status: Mapped[RunStatus] = mapped_column(_text_enum(RunStatus, "run_status"), default=RunStatus.RUNNING,
+                                              server_default=RunStatus.RUNNING.value)
+    model: Mapped[str] = mapped_column(String(100))
+    transcript: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list, server_default="[]")
+    report: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    usage: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")  # tokens by kind
+    cost_usd: Mapped[float] = mapped_column(Float, default=0.0, server_default="0")
+    stop_reason: Mapped[str | None] = mapped_column(String(100))  # why it ended: end_turn, budget:tool_calls...
+    error: Mapped[str | None] = mapped_column(Text)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    def __repr__(self) -> str:
+        return f"<Investigation {self.id} {self.status}>"
+
+
+class Evidence(Base):
+    """One tool call of an investigation, as the model saw it: E1, E2, ... in call order."""
+
+    __tablename__ = "evidence"
+    __table_args__ = (UniqueConstraint("investigation_id", "seq", name="uq_evidence_investigation_id_seq"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        primary_key=True, default=uuid.uuid4, server_default=func.gen_random_uuid()
+    )
+    investigation_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("investigations.id", ondelete="CASCADE"),
+                                                        index=True)
+    seq: Mapped[int] = mapped_column(Integer)  # the 12 of "E12"
+    tool: Mapped[str] = mapped_column(String(64))
+    args: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    output: Mapped[str] = mapped_column(Text)  # redacted and trimmed: exactly what the model got
+    output_chars: Mapped[int] = mapped_column(Integer)  # before trimming
+    truncated: Mapped[bool] = mapped_column(Boolean, default=False)
+    is_error: Mapped[bool] = mapped_column(Boolean, default=False)
+    duration_ms: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    @property
+    def evidence_id(self) -> str:
+        return f"E{self.seq}"
+
+    def __repr__(self) -> str:
+        return f"<Evidence E{self.seq} {self.tool}>"

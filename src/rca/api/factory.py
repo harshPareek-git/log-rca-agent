@@ -11,6 +11,7 @@ from neo4j.exceptions import DriverError, Neo4jError
 
 from rca.api.graph import router as graph_router
 from rca.api.incidents import router as incidents_router
+from rca.api.investigations import router as investigations_router
 from rca.api.middleware import request_context
 from rca.api.repos import router as repos_router
 from rca.api.routes import router
@@ -56,6 +57,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(router)
     app.include_router(runtime_router)  # before incidents: /incidents/similar beats /incidents/{id}
     app.include_router(incidents_router)
+    app.include_router(investigations_router)
     app.include_router(repos_router)
     app.include_router(graph_router)
     app.add_exception_handler(DriverError, _graph_unavailable)

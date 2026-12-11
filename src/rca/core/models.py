@@ -53,6 +53,15 @@ class IncidentStatus(StrEnum):
     RESOLVED = "resolved"
 
 
+class RunStatus(StrEnum):
+    """One investigation run (rca.agent): `incomplete` = stopped by a budget, with a partial report."""
+
+    RUNNING = "running"
+    DONE = "done"
+    INCOMPLETE = "incomplete"
+    FAILED = "failed"
+
+
 class InvestigationStatus(StrEnum):
     """State of the background investigation job, separate from the incident's own status:
     an incident can be `open` while its investigation is `done`."""
@@ -125,6 +134,30 @@ class InvestigationRequested(BaseModel):
     job_id: str
     investigation_status: InvestigationStatus
     enqueued: bool  # False: one was already queued/running/done, so nothing new was started
+
+
+class InvestigationSummary(BaseModel):
+    """One agent run, without its transcript."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    incident_id: uuid.UUID
+    status: RunStatus
+    model: str
+    cost_usd: float
+    usage: dict[str, Any]
+    stop_reason: str | None
+    error: str | None
+    started_at: datetime
+    finished_at: datetime | None
+
+
+class InvestigationOut(InvestigationSummary):
+    """GET /investigations/{id}: with the transcript and the report."""
+
+    transcript: list[dict[str, Any]]
+    report: dict[str, Any] | None
 
 
 # --- Repos -------------------------------------------------------------------------------------
