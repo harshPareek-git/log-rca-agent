@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "disable_existing_loggers": false,
+  "formatters": {
+    "shop": {"format": "%(asctime)s %(levelname)-5s [%(name)s] %(message)s", "datefmt": "%Y-%m-%d %H:%M:%S"}
+  },
+  "handlers": {
+    "stdout": {"class": "logging.StreamHandler", "formatter": "shop", "stream": "ext://sys.stdout"}
+  },
+  "loggers": {
+    "uvicorn": {"handlers": ["stdout"], "level": "INFO", "propagate": false},
+    "uvicorn.error": {"level": "INFO"},
+    "uvicorn.access": {"handlers": ["stdout"], "level": "INFO", "propagate": false}
+  }
+}

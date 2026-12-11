@@ -1,0 +1,58 @@
+// Ship the logs of containers labelled com.rca.service=<name> to Loki, as {service="<name>"}.
+
+discovery.docker "containers" {
+  host = "unix:///var/run/docker.sock"
+}
+
+discovery.relabel "services" {
+  targets = discovery.docker.containers.targets
+
+  // only containers that opt in with the label
+  rule {
+    source_labels = ["__meta_docker_container_label_com_rca_service"]
+    regex         = ".+"
+    action        = "keep"
+  }
+  rule {
+    source_labels = ["__meta_docker_container_label_com_rca_service"]
+    target_label  = "service"
+  }
+  rule {
+    source_labels = ["__meta_docker_container_label_com_rca_version"]
+    target_label  = "version"
+  }
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(.*)"
+    target_label  = "container"
+  }
+}
+
+loki.source.docker "services" {
+  host          = "unix:///var/run/docker.sock"
+  targets       = discovery.relabel.services.output
+  relabel_rules = discovery.relabel.services.rules
+  forward_to    = [loki.process.services.receiver]
+}
+
+loki.process "services" {
+  // A traceback's lines belong to the entry above them: every entry starts with a timestamp.
+  stage.multiline {
+    firstline     = "^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}"
+    max_wait_time = "3s"
+  }
+  // "2026-12-11 09:20:01 ERROR [checkout] ..." -> level and logger as labels (few values each)
+  stage.regex {
+    expression = "^\\S+ \\S+ (?P<level>[A-Z]+)\\s+\\[(?P<logger>[^\\]]+)\\]"
+  }
+  stage.labels {
+    values = { level = "", logger = "" }
+  }
+  forward_to = [loki.write.local.receiver]
+}
+
+loki.write "local" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

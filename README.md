@@ -198,6 +198,29 @@ docker compose -f deploy/docker-compose.yml down     # stop; data is kept (add -
 | Redis 8 | `redis:8-alpine` | `127.0.0.1:6379` | append-only file on, so data survives restarts |
 | Neo4j 5 | `neo4j:5.26-community` | bolt `127.0.0.1:7687`, UI `127.0.0.1:7474`, user `neo4j` / `rca-dev-password` | the code graph |
 
+### Observability profile: the shop's logs in Loki
+
+```bash
+deploy/shop/build.sh                     # rca-shop:v1 and rca-shop:v2, each from its git tag
+docker compose -f deploy/docker-compose.yml --profile observability up -d
+uv run python samples/shop/traffic.py --orders 20 --url http://127.0.0.1:8001
+SHOP_VERSION=v1 docker compose -f deploy/docker-compose.yml --profile observability up -d shop  # roll back
+```
+
+| Service | Image | Address | Notes |
+|---------|-------|---------|-------|
+| shop | `rca-shop:${SHOP_VERSION:-v2}` | `127.0.0.1:8001` | the sample shop at one release (v2 fails every checkout) |
+| Loki 3.5 | `grafana/loki:3.5.0` | `127.0.0.1:3100` | logs, kept 7 days |
+| Alloy 1.9 | `grafana/alloy:v1.9.1` | UI `127.0.0.1:12345` | ships logs of containers labelled `com.rca.service` |
+| Grafana 12 | `grafana/grafana:12.0.0` | `127.0.0.1:3000` | no login locally; Loki is provisioned |
+
+In Grafana, Explore -> `{service="shop"}` shows the shop's logs. Alloy labels each entry with
+`service`, `version` (the image's release), `container`, `level` and `logger` (`checkout`,
+`payment`, ...), parsed from the line. Every line the shop prints starts with a timestamp
+(uvicorn's are reformatted by `deploy/shop/logging.json`), so a traceback's lines are joined to
+the entry they belong to: `{service="shop", level="ERROR"}` returns one entry per failure, with
+its traceback. The profile uses about 250 MB on top of the default stack.
+
 Data lives in the named volumes `rca_pgdata`, `rca_redisdata` and `rca_neo4jdata`. All ports
 bind to localhost only. To change the credentials or ports, set `POSTGRES_USER`,
 `POSTGRES_PASSWORD`, `POSTGRES_DB`, `POSTGRES_PORT`, `REDIS_PORT`, `NEO4J_PASSWORD`,

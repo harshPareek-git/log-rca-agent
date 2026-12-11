@@ -3,6 +3,13 @@
 #   docker compose -f deploy/docker-compose.yml ps
 #   docker compose -f deploy/docker-compose.yml down      # stop; add -v to also delete the data
 #
+# Observability (logs of the sample shop in Loki, explored in Grafana), behind a profile so the
+# default stack stays small. Build the shop images first:
+#   deploy/shop/build.sh                                                  # rca-shop:v1, rca-shop:v2
+#   docker compose -f deploy/docker-compose.yml --profile observability up -d
+#   SHOP_VERSION=v1 docker compose -f deploy/docker-compose.yml --profile observability up -d shop
+# Grafana: http://127.0.0.1:3000 (no login locally) -> Explore -> {service="shop"}.
+#
 # Credentials default to rca/rca (Postgres) and neo4j/rca-dev-password (Neo4j) for local use.
 # Override with POSTGRES_USER / POSTGRES_PASSWORD / POSTGRES_DB / NEO4J_PASSWORD in your shell or
 # in deploy/.env (gitignored). Ports bind to 127.0.0.1 only, so
@@ -63,7 +70,80 @@ services:
       start_period: 15s
     restart: unless-stopped
 
+  shop:
+    # The sample shop at one release (see deploy/shop/build.sh). Its logs go to Loki through
+    # alloy, which ships every container labelled com.rca.service.
+    image: rca-shop:${SHOP_VERSION:-v2}
+    profiles: [observability]
+    labels:
+      com.rca.service: shop
+      com.rca.version: ${SHOP_VERSION:-v2}
+    ports:
+      - "127.0.0.1:${SHOP_PORT:-8001}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/docs')"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+  loki:
+    image: grafana/loki:3.5.0
+    profiles: [observability]
+    command: ["-config.file=/etc/loki/config.yaml"]
+    volumes:
+      - ./loki/config.yaml:/etc/loki/config.yaml:ro
+      - lokidata:/loki
+    ports:
+      - "127.0.0.1:${LOKI_PORT:-3100}:3100"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3100/ready | grep -q ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 10s
+    restart: unless-stopped
+
+  alloy:
+    # Log shipper: reads container logs through the Docker socket (read-only mount).
+    image: grafana/alloy:v1.9.1
+    profiles: [observability]
+    command: ["run", "--server.http.listen-addr=0.0.0.0:12345", "--storage.path=/var/lib/alloy/data",
+              "/etc/alloy/config.alloy"]
+    volumes:
+      - ./alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - alloydata:/var/lib/alloy/data  # read positions: a restart doesn't re-ship old lines
+    ports:
+      - "127.0.0.1:${ALLOY_PORT:-12345}:12345"  # its UI: the pipeline and each component's health
+    depends_on:
+      loki:
+        condition: service_healthy
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:12.0.0
+    profiles: [observability]
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"  # local only: the port binds to 127.0.0.1
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - grafanadata:/var/lib/grafana
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3000}:3000"
+    depends_on:
+      loki:
+        condition: service_healthy
+    restart: unless-stopped
+
 volumes:
   pgdata:
   redisdata:
   neo4jdata:
+  lokidata:
+  alloydata:
+  grafanadata:
