@@ -12,8 +12,12 @@ from neo4j import AsyncDriver
 from rca.code.parsers.crg import CrgParser
 from rca.config import Settings
 from rca.graph import store
+from rca.repos import git
 
 logger = structlog.get_logger(__name__)
+# Above this many changed files a full parse is about as fast and simpler to trust.
+MAX_INCREMENTAL_FILES = 500
+PARSED_MARKER = "parsed_sha"  # in the parser's data_dir: the commit its graph.db reflects
 
 
 @dataclass(frozen=True)
@@ -47,12 +51,39 @@ class GraphIndexer:
         return await store.has_release(self.driver, repo_id, sha)
 
     async def index(self, repo: RepoRef, checkout: Path, sha: str, refs: list[str]) -> None:
+        """Incremental when the parser's last parsed commit is a release already in the graph:
+        only files changed since then are re-parsed and rewritten. Otherwise a full parse."""
         await self._ensure_schema()
-        parser = CrgParser(self.settings.graph_cache_dir / repo.name, bin=self.settings.parser_bin)
+        data_dir = self.settings.graph_cache_dir / repo.name
+        marker = data_dir / PARSED_MARKER
+        parser = CrgParser(data_dir, bin=self.settings.parser_bin)
+
+        base = marker.read_text().strip() if marker.exists() else None
+        changed: list[str] | None = None
+        if base and base != sha and await self.has_release(repo.id, base):
+            try:
+                changed = await asyncio.to_thread(git.changed_files, checkout, base, sha, repo.subdir)
+            except git.GitError:
+                changed = None  # e.g. the base commit is gone after a force-push
+            if changed is not None and len(changed) > MAX_INCREMENTAL_FILES:
+                changed = None
+        if changed is None:
+            base = None
+
         started = time.perf_counter()
-        result = await asyncio.to_thread(parser.parse, checkout, repo.subdir)
+        marker.unlink(missing_ok=True)  # if parsing fails half-way, the next run does a full build
+        result = await asyncio.to_thread(parser.parse, checkout, repo.subdir, base_sha=base)
+        marker.write_text(sha)
         parse_seconds = round(time.perf_counter() - started, 2)
-        stats = await store.load_release(self.driver, repo_id=repo.id, repo_name=repo.name, sha=sha, refs=refs,
-                                         result=result)
-        logger.info("release indexed", sha=sha, refs=refs, nodes=stats.nodes, edges=stats.edges,
-                    parse_seconds=parse_seconds, load_seconds=stats.seconds, dropped=result.dropped)
+
+        if base is not None and changed is not None:
+            stats = await store.load_release_incremental(
+                self.driver, repo_id=repo.id, repo_name=repo.name, sha=sha, refs=refs, result=result,
+                base_sha=base, changed_paths=changed)
+        else:
+            stats = await store.load_release(self.driver, repo_id=repo.id, repo_name=repo.name, sha=sha, refs=refs,
+                                             result=result)
+        logger.info("release indexed", sha=sha, refs=refs, mode="incremental" if base else "full", base_sha=base,
+                    changed_files=None if changed is None else len(changed), parsed_files=result.parsed_files,
+                    nodes=stats.nodes, edges=stats.edges, parse_seconds=parse_seconds,
+                    load_seconds=stats.seconds, dropped=result.dropped)

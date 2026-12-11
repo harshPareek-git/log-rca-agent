@@ -55,6 +55,9 @@ EDGE_KINDS = {
 CODE_KINDS = {SymbolKind.CLASS, SymbolKind.FUNCTION, SymbolKind.TEST}
 NAME_RESOLVED_CONFIDENCE = 0.8  # target found by a unique simple-name match, not by the parser
 GENERICS = re.compile(r"<.*>$")
+SHA_RE = re.compile(r"^[0-9a-f]{40}([0-9a-f]{24})?$")
+# "Full build: 2 files, ..." / "Incremental: 1 files updated, ..."
+PARSED_FILES_RE = re.compile(r"(?:Full build|Incremental): (\d+) files?", re.IGNORECASE)
 
 
 class CrgParser:
@@ -69,13 +72,22 @@ class CrgParser:
     def version(self) -> str:
         return self._run("--version").strip().rsplit(" ", 1)[-1]
 
-    def parse(self, checkout: Path, subdir: str | None = None, *, incremental: bool = False) -> ParseResult:
+    def parse(self, checkout: Path, subdir: str | None = None, *, base_sha: str | None = None) -> ParseResult:
+        """Full build; or, with base_sha (the commit data_dir's graph.db was last built at), an
+        incremental update that re-parses only the files changed since base_sha."""
         root = _parse_root(checkout, subdir)
         self.data_dir.mkdir(parents=True, exist_ok=True)
-        command = "update" if incremental and (self.data_dir / "graph.db").exists() else "build"
-        self._run(command, "--repo", str(root), "--data-dir", str(self.data_dir), "-q",
-                  *(["--skip-flows"] if command == "build" else []))
-        return self.read(checkout, subdir)
+        if base_sha is not None and (self.data_dir / "graph.db").exists():
+            if not SHA_RE.match(base_sha):
+                raise ParserError(f"base_sha must be a full commit sha, got {base_sha!r}")
+            out = self._run("update", "--base", base_sha, "--repo", str(root), "--data-dir", str(self.data_dir),
+                            "--skip-flows")
+        else:
+            out = self._run("build", "--repo", str(root), "--data-dir", str(self.data_dir), "--skip-flows")
+        result = self.read(checkout, subdir)
+        reported = PARSED_FILES_RE.search(out)
+        result.parsed_files = int(reported.group(1)) if reported else None
+        return result
 
     def read(self, checkout: Path, subdir: str | None = None) -> ParseResult:
         """Convert the graph.db already in data_dir (from a build of checkout/subdir)."""

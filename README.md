@@ -103,8 +103,8 @@ src/rca/
 │       └── python_extras.py  ast: decorator start lines, FastAPI routes
 ├── graph/             the code graph in Neo4j
 │   ├── driver.py      make_driver(settings)
-│   ├── store.py       schema, load_release() (versioned, idempotent), release_graph()
-│   └── indexer.py     GraphIndexer: parse a checkout, load it as a release
+│   ├── store.py       schema, load_release() / load_release_incremental(), release_graph()
+│   └── indexer.py     GraphIndexer: parse a checkout (full or incremental), load it as a release
 ├── core/              logic: no FastAPI, reusable from scripts, workers, a CLI
 │   ├── analysis.py    analyze(): prompt, LLM call, validation, retry
 │   ├── log_reader.py  read_window() and search() over the log file
@@ -466,6 +466,20 @@ that has it; where it sits and what its code looks like in a release are on that
 `HAS`. So shop-v1 and shop-v2 share every function, and only `charge_card`'s `content_hash`
 differs between them. A code edge lists the releases it exists in. Loading the same release
 twice changes nothing (constraints + `MERGE`, one transaction per release).
+
+**Incremental updates.** The parser remembers which commit it last parsed
+(`GRAPH_CACHE_DIR/<repo>/parsed_sha`). When that commit is already a release in the graph, the next
+release is built from it: `git diff` lists the changed files, code-review-graph re-parses only
+those (`update --base`), symbols and edges in unchanged files are copied from the base release in
+two queries, and only the changed files' symbols and edges are written. The result is exactly
+what a full load gives (tested). It falls back to a full parse on the first index, after a failed
+parse, when the base commit is gone (force-push), or when more than 500 files changed. Each
+release logs how it went:
+
+```json
+{"event": "release indexed", "mode": "incremental", "changed_files": 1, "parsed_files": 1,
+ "nodes": 403, "edges": 755, "parse_seconds": 0.44, "load_seconds": 0.34}
+```
 
 Open the browser UI at http://127.0.0.1:7474 (user `neo4j`, password `rca-dev-password`), or:
 

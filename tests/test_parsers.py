@@ -260,3 +260,22 @@ def test_crg_java_fixture(crg, tmp_path):
     assert (RelKind.INHERITS, "src/main/java/com/acme/Order.java::Order",
             "src/main/java/com/acme/Base.java::Base") in edges
     assert all(not n.path.startswith("/") for n in result.nodes)
+
+
+def test_crg_incremental_update_equals_a_full_build(crg, tmp_path):
+    from gitutil import commit, git, make_repo
+
+    repo = make_repo(tmp_path / "git", {"svc/app.py": SHOP_APP.read_text(), "svc/util.py": "def helper():\n    pass\n"})
+    base = git(repo, "rev-parse", "HEAD")
+    parser = crg("inc")
+    parser.parse(repo, "svc")
+    commit(repo, {"svc/util.py": "def helper():\n    return 1\n\n\ndef extra():\n    helper()\n"})
+
+    incremental = parser.parse(repo, "svc", base_sha=base)
+    full = crg("full").parse(repo, "svc")
+
+    assert (incremental.nodes, incremental.edges) == (full.nodes, full.edges)
+    assert incremental.parsed_files == 1
+    assert full.parsed_files == 2
+    with pytest.raises(ParserError, match="full commit sha"):
+        parser.parse(repo, "svc", base_sha="--evil")

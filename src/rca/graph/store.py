@@ -19,7 +19,7 @@ from typing import Any, LiteralString
 
 from neo4j import AsyncDriver, AsyncManagedTransaction
 
-from rca.code.parsers.records import NodeRecord, ParseResult, RelKind, SymbolKind
+from rca.code.parsers.records import EdgeRecord, NodeRecord, ParseResult, RelKind, SymbolKind
 from rca.graph.driver import DATABASE
 
 BATCH = 2000
@@ -93,9 +93,22 @@ def _node_row(repo_id: str, node: NodeRecord) -> dict[str, Any]:
     }
 
 
-async def _load(tx: AsyncManagedTransaction, repo_id: str, repo_name: str, sha: str, refs: list[str],
-                result: ParseResult) -> None:
-    rel_uid = release_uid(repo_id, sha)
+async def load_release_incremental(driver: AsyncDriver, *, repo_id: str, repo_name: str, sha: str,
+                                   refs: list[str], result: ParseResult, base_sha: str,
+                                   changed_paths: list[str]) -> LoadStats:
+    """Like load_release, but starts from release `base_sha` (already in the graph): symbols and
+    edges in files not in `changed_paths` are copied from it in a few queries instead of being
+    written one by one. `result` must still be the full parse of `sha`; the end state is exactly
+    what load_release would produce."""
+    started = time.perf_counter()
+    async with driver.session(database=DATABASE) as session:
+        await session.execute_write(_load_incremental, repo_id, repo_name, sha, refs, result, base_sha,
+                                    changed_paths)
+    return LoadStats(len(result.nodes), len(result.edges), round(time.perf_counter() - started, 2))
+
+
+async def _merge_release(tx: AsyncManagedTransaction, repo_id: str, repo_name: str, sha: str, refs: list[str],
+                         parser: str) -> None:
     await tx.run(
         """
         MERGE (repo:Repo {id: $repo_id}) SET repo.name = $repo_name
@@ -105,10 +118,54 @@ async def _load(tx: AsyncManagedTransaction, repo_id: str, repo_name: str, sha: 
             r.refs = reduce(acc = r.refs, x IN $refs | CASE WHEN x IN acc THEN acc ELSE acc + x END)
         MERGE (repo)-[:HAS_RELEASE]->(r)
         """,
-        repo_id=repo_id, repo_name=repo_name, uid=rel_uid, sha=sha, refs=refs, parser=result.parser,
+        repo_id=repo_id, repo_name=repo_name, uid=release_uid(repo_id, sha), sha=sha, refs=refs, parser=parser,
     )
 
-    rows = [_node_row(repo_id, n) for n in result.nodes]
+
+async def _load(tx: AsyncManagedTransaction, repo_id: str, repo_name: str, sha: str, refs: list[str],
+                result: ParseResult) -> None:
+    await _merge_release(tx, repo_id, repo_name, sha, refs, result.parser)
+    await _write_nodes(tx, repo_id, sha, result.nodes)
+    await _prune_nodes(tx, repo_id, sha, result)
+    await _write_edges(tx, repo_id, sha, result.edges)
+    await _prune_edges(tx, repo_id, sha, result)
+
+
+async def _load_incremental(tx: AsyncManagedTransaction, repo_id: str, repo_name: str, sha: str, refs: list[str],
+                            result: ParseResult, base_sha: str, changed_paths: list[str]) -> None:
+    await _merge_release(tx, repo_id, repo_name, sha, refs, result.parser)
+    params = {"base_uid": release_uid(repo_id, base_sha), "uid": release_uid(repo_id, sha), "changed": changed_paths,
+              "base_sha": base_sha, "sha": sha, "types": sorted(REL_TYPES)}
+    # 1. Every symbol in an unchanged file: same HAS (path, lines, hash) as in the base release.
+    await tx.run(
+        """
+        MATCH (r:Release {uid: $uid})
+        MATCH (:Release {uid: $base_uid})-[h:HAS]->(s:Symbol) WHERE NOT h.path IN $changed
+        MERGE (r)-[n:HAS]->(s)
+        SET n = properties(h)
+        """, params)
+    # 2. Every edge between two symbols in unchanged files: also in this release.
+    await tx.run(
+        """
+        MATCH (b:Release {uid: $base_uid})-[ha:HAS]->(a:Symbol)-[e]->(c:Symbol)<-[hc:HAS]-(b)
+        WHERE type(e) IN $types AND $base_sha IN e.releases AND NOT $sha IN e.releases
+          AND NOT ha.path IN $changed AND NOT hc.path IN $changed
+        SET e.releases = e.releases + $sha
+        """, params)
+    # 3. Symbols and edges touching changed files: from the parse, as in a full load.
+    changed = set(changed_paths)
+    path_of = {n.qualname: n.path for n in result.nodes}
+    await _write_nodes(tx, repo_id, sha, [n for n in result.nodes if n.path in changed])
+    await _write_edges(tx, repo_id, sha, [e for e in result.edges
+                                          if path_of.get(e.src) in changed or path_of.get(e.dst) in changed])
+    # 4. Anything the base had that this release doesn't (deleted files, edges that went away).
+    await _prune_nodes(tx, repo_id, sha, result)
+    await _prune_edges(tx, repo_id, sha, result)
+
+
+async def _write_nodes(tx: AsyncManagedTransaction, repo_id: str, sha: str, nodes: list[NodeRecord]) -> None:
+    rel_uid = release_uid(repo_id, sha)
+    rows = [_node_row(repo_id, n) for n in nodes]
     for i in range(0, len(rows), BATCH):
         await tx.run(
             """
@@ -123,14 +180,20 @@ async def _load(tx: AsyncManagedTransaction, repo_id: str, repo_name: str, sha: 
             """,
             release_uid=rel_uid, repo_id=repo_id, rows=rows[i:i + BATCH],
         )
-    # A reload of this release with fewer symbols (e.g. after a parser fix): drop the extra HAS.
+
+
+async def _prune_nodes(tx: AsyncManagedTransaction, repo_id: str, sha: str, result: ParseResult) -> None:
+    """Drop HAS to symbols this release doesn't have (a reload after a parser fix, or files
+    deleted since the base release)."""
     await tx.run(
         "MATCH (:Release {uid: $release_uid})-[h:HAS]->(s:Symbol) WHERE NOT s.uid IN $uids DELETE h",
-        release_uid=rel_uid, uids=[row["uid"] for row in rows],
+        release_uid=release_uid(repo_id, sha), uids=[symbol_uid(repo_id, n.qualname) for n in result.nodes],
     )
 
+
+async def _write_edges(tx: AsyncManagedTransaction, repo_id: str, sha: str, edges: list[EdgeRecord]) -> None:
     by_type: dict[str, list[dict[str, Any]]] = {}
-    for e in result.edges:
+    for e in edges:
         by_type.setdefault(e.kind.value, []).append({
             "src": symbol_uid(repo_id, e.src), "dst": symbol_uid(repo_id, e.dst),
             "confidence": e.confidence, "provenance": e.provenance.value,
@@ -148,6 +211,11 @@ async def _load(tx: AsyncManagedTransaction, repo_id: str, repo_name: str, sha: 
             """
         for i in range(0, len(edge_rows), BATCH):
             await tx.run(query, rows=edge_rows[i:i + BATCH], sha=sha)
+
+
+async def _prune_edges(tx: AsyncManagedTransaction, repo_id: str, sha: str, result: ParseResult) -> None:
+    """Take this release off every edge the parse didn't produce; delete edges left in no release.
+    Then delete symbols no release has any more."""
     keys = [f"{e.kind.value}|{symbol_uid(repo_id, e.src)}|{symbol_uid(repo_id, e.dst)}" for e in result.edges]
     await tx.run(
         """

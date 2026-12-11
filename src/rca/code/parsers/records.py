@@ -63,6 +63,9 @@ class ParseResult:
     edges: list[EdgeRecord]
     # What the parser saw but we left out, e.g. {"unresolved CALLS": 68, "external IMPORTS": 7}
     dropped: dict[str, int] = field(default_factory=dict)
+    # Files the parser actually (re)parsed this run, when it reports it: all of them for a full
+    # build, only the changed ones for an incremental update.
+    parsed_files: int | None = None
 
     def sort(self) -> "ParseResult":
         """Stable order, so the same input always gives identical output."""

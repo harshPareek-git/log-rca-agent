@@ -152,3 +152,74 @@ async def test_sync_indexes_every_release_and_unchanged_functions_are_shared(syn
     assert ["CALLS", "samples/shop/app.py::charge_card"] in v1["samples/shop/app.py::place_order"]["edges"]
 
     assert await sync_repo(ctx, str(repo.id)) == "unchanged"  # every release already in the graph
+
+
+# --- Incremental loads (RCA-23) ----------------------------------------------------------------
+
+W1 = ParseResult("test", [
+    node("a.py", SymbolKind.FILE, 1, 9), node("a.py::a"), node("a.py::b", start=4, end=5),
+    node("c.py", SymbolKind.FILE, 1, 9), node("c.py::c"),
+    node("d.py", SymbolKind.FILE, 1, 9), node("d.py::d"),
+], [edge("a.py::a", "a.py::b"), edge("a.py::b", "c.py::c"), edge("a.py::a", "d.py::d"),
+    edge("a.py", "a.py::a", RelKind.CONTAINS), edge("c.py", "c.py::c", RelKind.CONTAINS)])
+# c.py changed (c edited, c2 added, b now calls c2 too), d.py deleted, a.py untouched.
+W2 = ParseResult("test", [
+    node("a.py", SymbolKind.FILE, 1, 9), node("a.py::a"), node("a.py::b", start=4, end=5),
+    node("c.py", SymbolKind.FILE, 1, 12, "c-file-v2"), node("c.py::c", code="c-v2"), node("c.py::c2", start=5, end=6),
+], [edge("a.py::a", "a.py::b"), edge("a.py::b", "c.py::c"), edge("a.py::b", "c.py::c2"),
+    edge("a.py", "a.py::a", RelKind.CONTAINS), edge("c.py", "c.py::c", RelKind.CONTAINS),
+    edge("c.py", "c.py::c2", RelKind.CONTAINS)])
+
+
+@pytest.fixture
+async def other_repo_id(neo4j_driver):
+    rid = str(uuid.uuid4())
+    yield rid
+    await store.delete_repo(neo4j_driver, rid)
+
+
+async def test_incremental_load_equals_a_full_load(neo4j_driver, repo_id, other_repo_id):
+    await store.load_release(neo4j_driver, repo_id=repo_id, repo_name="t", sha="s1", refs=["v1"], result=W1)
+    v1_before = await store.release_graph(neo4j_driver, repo_id, "s1")
+
+    await store.load_release_incremental(neo4j_driver, repo_id=repo_id, repo_name="t", sha="s2", refs=["v2"],
+                                         result=W2, base_sha="s1", changed_paths=["c.py", "d.py"])
+    await store.load_release(neo4j_driver, repo_id=other_repo_id, repo_name="t", sha="s2", refs=["v2"], result=W2)
+
+    incremental = await store.release_graph(neo4j_driver, repo_id, "s2")
+    assert incremental == await store.release_graph(neo4j_driver, other_repo_id, "s2")
+    assert {r["qualname"] for r in incremental} == {n.qualname for n in W2.nodes}  # d.py is gone
+    assert await store.release_graph(neo4j_driver, repo_id, "s1") == v1_before  # v1 untouched
+
+    # And loading it again, either way, changes nothing.
+    before = await dump(neo4j_driver, repo_id)
+    await store.load_release_incremental(neo4j_driver, repo_id=repo_id, repo_name="t", sha="s2", refs=["v2"],
+                                         result=W2, base_sha="s1", changed_paths=["c.py", "d.py"])
+    assert await dump(neo4j_driver, repo_id) == before
+
+
+SHOP_TRAFFIC = (PROJECT_ROOT / "samples" / "shop" / "traffic.py").read_text()
+
+
+async def test_a_one_file_commit_reparses_only_that_file(synced_shop, neo4j_driver):
+    from structlog.testing import capture_logs
+
+    repo, origin, ctx = synced_shop
+    commit(origin, {"samples/shop/traffic.py": SHOP_TRAFFIC}, "add traffic generator")
+    assert await sync_repo(ctx, str(repo.id)) == "synced"
+    before_sha = git(origin, "rev-parse", "main")
+
+    commit(origin, {"samples/shop/traffic.py": SHOP_TRAFFIC.replace("def main", "def main_entry")}, "rename")
+    with capture_logs() as logs:
+        assert await sync_repo(ctx, str(repo.id)) == "synced"
+    after_sha = git(origin, "rev-parse", "main")
+
+    [indexed] = [e for e in logs if e["event"] == "release indexed"]
+    assert (indexed["mode"], indexed["base_sha"], indexed["changed_files"], indexed["parsed_files"]) == \
+        ("incremental", before_sha, 1, 1)
+    assert indexed["parse_seconds"] >= 0 and indexed["load_seconds"] >= 0  # timing is logged
+
+    before = {r["qualname"]: r for r in await store.release_graph(neo4j_driver, str(repo.id), before_sha)}
+    after = {r["qualname"]: r for r in await store.release_graph(neo4j_driver, str(repo.id), after_sha)}
+    assert set(before) ^ set(after) == {"samples/shop/traffic.py::main", "samples/shop/traffic.py::main_entry"}
+    assert after["samples/shop/app.py::place_order"] == before["samples/shop/app.py::place_order"]

@@ -146,3 +146,11 @@ def resolve(checkout: Path, ref: str) -> str:
 
 def head(checkout: Path) -> str:
     return run_git("rev-parse", "HEAD", cwd=checkout, timeout=30)
+
+
+def changed_files(checkout: Path, base: str, sha: str, subdir: str | None = None) -> list[str]:
+    """Paths (relative to the repo root) added, modified or deleted between two commits, limited
+    to `subdir`. Renames count as a delete plus an add."""
+    out = run_git("diff", "--name-only", "--no-renames", "-z", base, sha, "--", subdir or ".", cwd=checkout,
+                  timeout=120)
+    return sorted(p for p in out.split("\0") if p)
