@@ -98,7 +98,12 @@ src/rca/
 │   ├── outline.py     functions/classes/methods with line ranges (ast)
 │   ├── indexer.py     index_repo(): a repo's files -> module/class/function node records
 │   ├── index_cli.py   `python -m rca.code.index_cli <path>`: index into Postgres
-│   └── kinds.py       NodeKind, EdgeKind
+│   ├── kinds.py       NodeKind, EdgeKind
+│   └── parsers/       repo checkout -> normalized NodeRecord/EdgeRecord (see "Parsing a repo")
+│       ├── records.py     SymbolKind, RelKind, Provenance, NodeRecord, EdgeRecord, ParseResult
+│       ├── base.py        the Parser interface
+│       ├── crg.py         code-review-graph adapter: run it, convert its graph.db
+│       └── python_extras.py  ast: decorator start lines, FastAPI routes
 ├── core/              logic: no FastAPI, reusable from scripts, workers, a CLI
 │   ├── analysis.py    analyze(): prompt, LLM call, validation, retry
 │   ├── log_reader.py  read_window() and search() over the log file
@@ -135,6 +140,7 @@ tests/
 ├── test_investigations.py    /investigate rules, the job, a real arq worker (burst mode)
 ├── test_logging.py    one request's JSON log lines share the X-Request-ID
 ├── test_outline.py    ast outline: methods, async, decorators, nested classes
+├── test_parsers.py    graph.db conversion (handmade db) + real crg runs on Python/Java fixtures
 ├── test_repos.py      /repos rules (fake queue) and sync_repo against local git repos
 └── gitutil.py         helpers that build small git repos for tests
 ```
@@ -441,6 +447,31 @@ module node, with the error in `attrs.parse_error`.
 SELECT qualname, path, start_line, end_line
 FROM nodes WHERE repo = 'shop' AND kind = 'function' ORDER BY path, start_line;
 ```
+
+## Parsing a repo
+
+A parser turns a checkout into normalized records: nodes (`file`, `class`, `function`, `test`,
+`endpoint`, `config`) and edges (`CONTAINS`, `IMPORTS`, `CALLS`, `INHERITS`, `INJECTS`, `HANDLES`,
+`TESTED_BY`, `DEPENDS_ON_CONFIG`), with paths relative to the repo root and a confidence and
+provenance on every edge. The first parser wraps [code-review-graph](docs/adr/0001-parser.md)
+(tree-sitter, many languages), installed as a separate pinned tool:
+
+```bash
+uv tool install code-review-graph==2.4.0
+uv run python -m rca.code.parsers .cache/repos/shop --subdir samples/shop
+# code-review-graph 2.4.0: 15 nodes, 21 edges
+#   node endpoint   2      <- FastAPI routes, found by our ast pass
+#   ...
+#   dropped unresolved CALLS  68   <- library calls crg couldn't resolve: counted, not stored
+uv run python -m rca.code.parsers .cache/repos/spring-petclinic --json > records.jsonl
+```
+
+What the adapter adds to crg's output: repo-relative paths; unresolved calls dropped (ambiguous
+ones kept with confidence < 1); INHERITS/INJECTS targets resolved from Java's fully qualified type
+names (or a unique class name, confidence 0.8); Python start lines that include decorators;
+FastAPI routes as `endpoint` nodes with `HANDLES` edges; a `content_hash` per symbol (its source
+text, so a moved but unchanged function keeps its hash). The same input always gives identical
+output. crg's database lives outside the checkout (`--data-dir`).
 
 ## Sample logs
 

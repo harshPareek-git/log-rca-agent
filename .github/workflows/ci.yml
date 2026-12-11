@@ -48,6 +48,11 @@ jobs:
       - name: Install
         run: uv sync --locked  # fails if uv.lock is out of date with pyproject.toml
 
+      - name: Install the code parser (pinned; a separate tool, not a project dependency)
+        run: |
+          uv tool install code-review-graph==2.4.0
+          uv tool dir --bin >> "$GITHUB_PATH"
+
       - name: Lint (ruff)
         run: uv run ruff check --output-format=github .  # findings show inline on the PR diff
 
