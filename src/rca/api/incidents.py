@@ -2,13 +2,13 @@
 rca.db.incidents; investigations run in the arq worker (rca.jobs)."""
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Any
 
 import structlog
 from fastapi import APIRouter, HTTPException, Query, Response, status
 from redis.exceptions import RedisError
 
-from rca.api.deps import DbSession, JobQueue, OptionalGraphDriver
+from rca.api.deps import AppSettings, DbSession, GraphDriver, JobQueue, OptionalGraphDriver, OptionalJobQueue
 from rca.core.models import (
     IncidentCreate,
     IncidentOut,
@@ -17,11 +17,13 @@ from rca.core.models import (
     IncidentSummary,
     InvestigationRequested,
 )
+from rca.correlate import suspects
 from rca.db import incidents as incident_queries
+from rca.db import runtime as db
 from rca.db import runtime as runtime_queries
 from rca.db.models import Incident
 from rca.graph import runtime
-from rca.jobs import INVESTIGATE, investigation_job_id
+from rca.jobs import BUILD_CONTEXT, INVESTIGATE, context_job_id, investigation_job_id
 
 router = APIRouter(prefix="/incidents", tags=["incidents"])
 
@@ -31,15 +33,48 @@ logger = structlog.get_logger(__name__)
 
 @router.post("", response_model=IncidentOut, status_code=status.HTTP_201_CREATED)
 async def create_incident(body: IncidentCreate, session: DbSession, driver: OptionalGraphDriver,
-                          response: Response) -> Incident:
+                          queue: OptionalJobQueue, response: Response) -> Incident:
+    """Open an incident. Its context pack (ranked suspects, no LLM) is built in the background."""
     incident = await incident_queries.create_incident(session, body)
     await session.commit()
     if driver is not None:  # mirror it to the graph now (the worker's periodic mirror would, too)
         repo_ids = await runtime_queries.repo_ids_by_name(session)
         await runtime.try_upsert(driver, runtime.origin_of(session),
                                  incidents=[runtime.incident_row(incident, repo_ids)])
+    if queue is not None:
+        request_id = structlog.contextvars.get_contextvars().get("request_id")
+        try:
+            await queue.enqueue_job(BUILD_CONTEXT, str(incident.id), request_id=request_id,
+                                    _job_id=context_job_id(incident.id))
+        except (OSError, RedisError) as e:
+            logger.warning("context pack not queued", incident_id=str(incident.id), error=e.__class__.__name__)
     response.headers["Location"] = f"/incidents/{incident.id}"  # where the new resource lives
     return incident
+
+
+@router.get("/{incident_id}/context-pack")
+async def get_context_pack(incident_id: uuid.UUID, session: DbSession) -> dict[str, Any]:
+    """The incident's context pack: ranked suspects, the deploy timeline and an error summary."""
+    incident = await incident_queries.get_incident(session, incident_id)
+    if incident is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"incident {incident_id} not found")
+    if not incident.context_pack:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "context pack not built yet: POST to build it")
+    return incident.context_pack
+
+
+@router.post("/{incident_id}/context-pack", response_model=suspects.ContextPack)
+async def build_context_pack(incident_id: uuid.UUID, session: DbSession, driver: GraphDriver,
+                             settings: AppSettings) -> suspects.ContextPack:
+    """Build (or rebuild) the context pack now and store it."""
+    incident = await incident_queries.get_incident(session, incident_id)
+    if incident is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"incident {incident_id} not found")
+    try:
+        return await suspects.save_context_pack(session, driver, settings, incident)
+    except db.UnknownService:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
+                            f"no service named {incident.service!r}: register it with POST /services") from None
 
 
 @router.get("/{incident_id}", response_model=IncidentOut)

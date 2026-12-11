@@ -353,6 +353,13 @@ def commit_uid(repo_id: str, sha: str) -> str:
     return f"{repo_id}#{sha}"
 
 
+async def release_refs(driver: AsyncDriver, repo_id: str, sha: str) -> list[str]:
+    """The tags and branches that named a release (empty if it isn't in the graph)."""
+    records, _, _ = await driver.execute_query("MATCH (r:Release {uid: $uid}) RETURN r.refs AS refs",
+                                               uid=release_uid(repo_id, sha), database_=DATABASE)
+    return list(records[0]["refs"] or []) if records else []
+
+
 async def release_shas(driver: AsyncDriver, repo_id: str) -> set[str]:
     records, _, _ = await driver.execute_query(
         "MATCH (r:Release {repo_id: $repo_id}) RETURN r.sha AS sha", repo_id=repo_id, database_=DATABASE)

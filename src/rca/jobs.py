@@ -17,6 +17,7 @@ from rca.db.models import Incident
 
 QUEUE_NAME = "rca:queue"  # shared by the API (enqueue) and the worker (consume)
 INVESTIGATE = "investigate_incident"
+BUILD_CONTEXT = "build_context_pack"
 SIMULATED_WORK_SECONDS = 3.0  # stand-in for the real analysis, which comes in a later ticket
 
 logger = structlog.get_logger(__name__)
@@ -26,6 +27,26 @@ def investigation_job_id(incident_id: uuid.UUID | str) -> str:
     """One fixed job id per incident. arq won't enqueue a job whose id is already queued or
     running, which makes asking twice harmless."""
     return f"investigate:{incident_id}"
+
+
+def context_job_id(incident_id: uuid.UUID | str) -> str:
+    return f"context:{incident_id}"
+
+
+async def build_context_pack(ctx: dict[str, Any], incident_id: str, request_id: str | None = None) -> str:
+    """Rank suspects and save the incident's context pack (rca.correlate.suspects). Queued when an
+    incident is opened; no LLM involved."""
+    from rca.correlate.suspects import save_context_pack  # imports the connectors; keep this module light
+
+    structlog.contextvars.clear_contextvars()
+    structlog.contextvars.bind_contextvars(job_id=ctx.get("job_id"), incident_id=incident_id, request_id=request_id)
+    async with ctx["session_factory"]() as session:
+        incident = await session.get(Incident, uuid.UUID(incident_id))
+        if incident is None:
+            logger.warning("context pack skipped: incident not found")
+            return "missing"
+        pack = await save_context_pack(session, ctx["neo4j"], ctx["settings"], incident)
+    return pack.suspects[0].symbol if pack.suspects else "no suspects"
 
 
 async def investigate_incident(ctx: dict[str, Any], incident_id: str, request_id: str | None = None) -> str:

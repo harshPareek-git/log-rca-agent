@@ -70,6 +70,20 @@ async def get_job_queue(request: Request) -> ArqRedis:
 JobQueue = Annotated[ArqRedis, Depends(get_job_queue)]
 
 
+async def get_optional_job_queue(request: Request) -> ArqRedis | None:
+    """For routes whose enqueue is a side effect: None when Redis can't be reached, or the app has
+    no queue set up (its lifespan didn't run, as in tests that skip it)."""
+    if getattr(request.app.state, "job_queue_lock", None) is None:
+        return None
+    try:
+        return await get_job_queue(request)
+    except HTTPException:
+        return None
+
+
+OptionalJobQueue = Annotated[ArqRedis | None, Depends(get_optional_job_queue)]
+
+
 def get_graph_driver(request: Request) -> AsyncDriver:
     """The app's Neo4j driver (lazy: connects on the first query)."""
     driver: AsyncDriver = request.app.state.neo4j

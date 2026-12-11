@@ -723,7 +723,7 @@ async with K8sClient.from_settings(settings) as k8s:
 ```
 
 The connector authenticates with the `rca-reader` ServiceAccount's token. Its Role
-(`deploy/k8s/rbac.yaml`) only allows get/list/watch on pods, events, deployments and
+(`deploy/k8s/rbac.yaml`) only allows get/list/watch on pods, events, configmaps, deployments and
 replicasets in `shop`, so reading secrets or deleting a pod returns 403. `up.sh` writes the
 token, CA and API URL to `.cache/k8s/` (gitignored, mode 600). Inside a cluster, leave the
 settings unset and the pod's own ServiceAccount is used. Names and selectors are validated
@@ -837,6 +837,66 @@ frame in the repo's own code.
 The shop image writes all its logs to stderr. With stdout and stderr mixed, Docker can
 interleave them, and a traceback's last line (`KeyError: ...`) could be shipped as part of the
 next entry.
+
+## Deploy timeline
+
+`rca/correlate/deploy_timeline.py` puts what changed in a service in time order: Kubernetes
+rollouts, ConfigMap changes, deployments recorded through the API, and the first ERROR line Loki
+has in the window.
+
+```bash
+curl -s "localhost:8000/incidents/$ID/timeline?before_minutes=60&after_minutes=30" | jq '.events[] | [.time, .summary]'
+curl -s "localhost:8000/services/shop/timeline?start=2026-12-11T16:00:00Z&end=2026-12-11T18:00:00Z"
+```
+
+- **Rollouts** are the deployment's ReplicaSet revisions (the Kubernetes deployment is named
+  after the service). Each image tag is resolved to the commit it was built from: the tag as a
+  ref, then `<service>-<tag>` (`rca-shop:v2` -> git tag `shop-v2`). A rollback reuses an old
+  ReplicaSet, which keeps its creation time, so it is dated by its "Scaled up replica set" event
+  instead. Kubernetes drops events after about an hour; after that the time is flagged
+  `approximate`.
+- **ConfigMaps** are the ones the pods use (volumes, `envFrom`, `env.valueFrom`). Kubernetes
+  keeps no history of them, so the worker saves each new version every minute
+  (`snapshot_configs` cron, table `config_snapshots`). Consecutive versions give the changed
+  lines, for example `config.toml: +decline_rate = 0.12`.
+- Each source is optional. If Kubernetes isn't configured or Loki is down, `warnings` says so
+  and the rest of the timeline is still returned.
+
+`running_at_start` is the last rollout or deployment before the window opens.
+`deploy_timeline.describe()` turns a timeline into compact rows. An error row carries
+`minutes_after_last_rollout`.
+
+In the kind cluster (`deploy/k8s/up.sh`), the shop's settings are the `shop-config`
+ConfigMap. An in-cluster Alloy (`deploy/k8s/logging.yaml`) ships the shop pods' logs to the
+compose Loki as `{service="shop", cluster="kind"}`.
+
+## Suspects and the context pack
+
+When an incident is opened, a background job (`build_context_pack`) ranks suspect functions
+without an LLM and stores the result as `incidents.context_pack`:
+
+1. **Error functions.** The service's ERROR lines in Loki from 10 minutes before the incident
+   to 30 minutes after, read at the release that was running:
+   - the function that logs each line (log templates);
+   - each function in its traceback. The innermost frame in the repo's own code is the
+     culprit and counts most.
+2. **Changed functions.** What the commits of each release rolled out in the 24 hours before
+   the incident modified (deploy timeline: Kubernetes rollouts and recorded deployments).
+3. **Score.** A changed function scores for the error evidence on itself (culprit 5, logs 3,
+   other frame 1, growing with log10 of the count). It also scores half of the evidence on
+   its 1-hop call neighbours. A release older than the one running at the start counts half.
+
+```bash
+curl -s localhost:8000/incidents/$ID/context-pack | jq '.suspects[0] | {symbol, score, reasons, commits}'
+curl -s -X POST localhost:8000/incidents/$ID/context-pack   # rebuild now
+```
+
+The pack also holds:
+- the release that was running;
+- the timeline rows;
+- an error summary: top log templates, and tracebacks grouped by exception and culprit;
+- `changed_without_errors`;
+- `warnings` for any source that was missing.
 
 ## Git history
 
