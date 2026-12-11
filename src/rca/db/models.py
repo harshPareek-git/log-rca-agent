@@ -23,10 +23,13 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from rca.code.kinds import EdgeKind, NodeKind
-from rca.core.models import IncidentStatus, InvestigationStatus
+from rca.core.models import IncidentStatus, InvestigationStatus, RepoSyncStatus
 from rca.db.base import Base
 
-__all__ = ["Edge", "EdgeKind", "Incident", "IncidentStatus", "InvestigationStatus", "Node", "NodeKind"]
+__all__ = [
+    "Edge", "EdgeKind", "Incident", "IncidentStatus", "InvestigationStatus", "Node", "NodeKind", "Repo",
+    "RepoSyncStatus",
+]
 
 
 def _text_enum(enum_cls: type[StrEnum], name: str) -> Enum:
@@ -122,3 +125,37 @@ class Edge(Base):
 
     def __repr__(self) -> str:
         return f"<Edge {self.src} -{self.kind}-> {self.dst} ({self.confidence})>"
+
+
+class Repo(Base):
+    """A git repository the agent knows the code of. The worker clones it into
+    settings.repo_cache_dir/<name> and keeps that checkout at synced_sha."""
+
+    __tablename__ = "repos"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        primary_key=True, default=uuid.uuid4, server_default=func.gen_random_uuid()
+    )
+    name: Mapped[str] = mapped_column(String(63), unique=True)  # also the checkout's folder name
+    url: Mapped[str] = mapped_column(String(500))
+    default_branch: Mapped[str] = mapped_column(String(200), default="main", server_default="main")
+    subdir: Mapped[str | None] = mapped_column(String(300))
+    release_pattern: Mapped[str | None] = mapped_column(String(100))
+    auth_ref: Mapped[str | None] = mapped_column(String(64))  # env var NAME, never the token
+
+    sync_status: Mapped[RepoSyncStatus] = mapped_column(
+        _text_enum(RepoSyncStatus, "sync_status"),
+        default=RepoSyncStatus.PENDING,
+        server_default=RepoSyncStatus.PENDING.value,
+    )
+    synced_sha: Mapped[str | None] = mapped_column(String(64))
+    sync_error: Mapped[str | None] = mapped_column(Text)
+    last_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+    def __repr__(self) -> str:
+        return f"<Repo {self.name} {self.sync_status} {self.synced_sha}>"

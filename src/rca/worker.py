@@ -13,6 +13,7 @@ from rca.config import get_settings
 from rca.db.session import make_engine, make_session_factory
 from rca.jobs import INVESTIGATE, QUEUE_NAME, investigate_incident
 from rca.logging_setup import configure_logging
+from rca.repos.sync import SYNC_REPO, sync_repo
 
 settings = get_settings()
 
@@ -22,6 +23,7 @@ async def startup(ctx: dict[str, Any]) -> None:
     configure_logging(settings.log_level)
     ctx["engine"] = make_engine(settings)
     ctx["session_factory"] = make_session_factory(ctx["engine"])
+    ctx["settings"] = settings
 
 
 async def shutdown(ctx: dict[str, Any]) -> None:
@@ -40,7 +42,8 @@ class WorkerSettings:
             timeout=300,  # seconds; the job is cancelled (and marked failed) after this
             max_tries=1,  # no automatic retries yet; a failed investigation is marked failed
             keep_result=0,  # don't keep the result in Redis, so the same job id can run again later
-        )
+        ),
+        func(sync_repo, name=SYNC_REPO, timeout=1800, max_tries=1, keep_result=0),  # big clones are slow
     ]
     on_startup = startup
     on_shutdown = shutdown

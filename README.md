@@ -91,6 +91,7 @@ src/rca/
 │   ├── deps.py        shared dependencies: AppSettings, LogFile, DbSession
 │   ├── factory.py     create_app(settings=None) + lifespan (DB engine open/close)
 │   ├── incidents.py   /incidents: create, get, list (paginated)
+│   ├── repos.py       /repos: register, list, get, sync
 │   ├── middleware.py  request_id per request: on every log line and in X-Request-ID
 │   └── routes.py      /health, /logs/search, /rca; turns core errors into status codes
 ├── code/              reading source code into a graph (no database code here)
@@ -102,13 +103,17 @@ src/rca/
 │   ├── analysis.py    analyze(): prompt, LLM call, validation, retry
 │   ├── log_reader.py  read_window() and search() over the log file
 │   ├── llm.py         thin OpenRouter client; the only code that talks to the network
-│   └── models.py      Pydantic models: RCA and incident request/response bodies, IncidentStatus
-└── db/                Postgres: SQLAlchemy 2.0 async
-    ├── base.py        declarative Base with a constraint naming convention
-    ├── graph.py       store_nodes(): upsert a repo's nodes, delete stale ones (caller commits)
-    ├── incidents.py   incident queries: create, get, list with filters (caller commits)
-    ├── models.py      ORM tables: Incident, Node, Edge
-    └── session.py     make_engine(), make_session_factory()
+│   └── models.py      Pydantic models: RCA, incident and repo request/response bodies
+├── db/                Postgres: SQLAlchemy 2.0 async
+│   ├── base.py        declarative Base with a constraint naming convention
+│   ├── graph.py       store_nodes(): upsert a repo's nodes, delete stale ones (caller commits)
+│   ├── incidents.py   incident queries: create, get, list with filters (caller commits)
+│   ├── models.py      ORM tables: Incident, Node, Edge, Repo
+│   ├── repos.py       repo registry queries (caller commits)
+│   └── session.py     make_engine(), make_session_factory()
+└── repos/             registered git repos
+    ├── git.py         safe git CLI wrappers: remote_head (ls-remote), sync_checkout (clone/fetch)
+    └── sync.py        sync_repo job: skip if the remote is unchanged, else clone/fetch + checkout
 migrations/            Alembic: env.py (async, reads DATABASE_URL) and versions/
 alembic.ini            Alembic logging only; the rest is [tool.alembic] in pyproject.toml
 samples/shop/           sample service for the agent to investigate (tags shop-v1 good, shop-v2 broken)
@@ -129,7 +134,9 @@ tests/
 ├── test_indexer.py    qualified names, redefinitions, unparseable files, samples/shop
 ├── test_investigations.py    /investigate rules, the job, a real arq worker (burst mode)
 ├── test_logging.py    one request's JSON log lines share the X-Request-ID
-└── test_outline.py    ast outline: methods, async, decorators, nested classes
+├── test_outline.py    ast outline: methods, async, decorators, nested classes
+├── test_repos.py      /repos rules (fake queue) and sync_repo against local git repos
+└── gitutil.py         helpers that build small git repos for tests
 ```
 
 `create_app()` builds a fresh app each call, so tests (or a future worker) can pass their own
@@ -229,6 +236,8 @@ Settings are read from environment variables, then `.env` in the project root (e
 | `LOG_LEVEL` | no | `INFO` | `DEBUG`, `INFO`, `WARNING` or `ERROR` |
 | `DATABASE_URL` | no | `postgresql+asyncpg://rca:rca@127.0.0.1:5432/rca` | Postgres URL (the compose service by default). Held as a `SecretStr` |
 | `REDIS_URL` | no | `redis://127.0.0.1:6379/0` | Redis for the job queue (the compose service by default). Held as a `SecretStr` |
+| `REPO_CACHE_DIR` | no | `.cache/repos` | Where the worker clones registered repos (gitignored) |
+| `RCA_GIT_TOKEN_<NAME>` | no | | Access tokens for private repos; a repo's `auth_ref` names one of these |
 
 A missing or invalid setting stops the app at startup with a message saying what to fix:
 
@@ -341,6 +350,36 @@ It is safe to call repeatedly (idempotent):
 Postgres decides this with a single `UPDATE ... WHERE`, so two requests at the same moment can't
 both start one, and arq refuses a second job with the same id (`investigate:<incident id>`). If
 Redis is down the endpoint returns `503` and leaves the status as it was, so you can retry.
+
+### Repos
+
+The agent learns a codebase from git. Register a repo once; the worker clones it into
+`REPO_CACHE_DIR/<name>`, and `POST /repos/{id}/sync` brings it up to date later.
+
+```bash
+# a local path (dev only; refused when ENV=prod), indexing one folder inside it
+curl -X POST localhost:8000/repos -H 'content-type: application/json' \
+  -d '{"name": "shop", "url": "/path/to/rca agent", "subdir": "samples/shop", "release_pattern": "shop-v*"}'
+# a public remote
+curl -X POST localhost:8000/repos -H 'content-type: application/json' \
+  -d '{"name": "spring-petclinic", "url": "https://github.com/spring-projects/spring-petclinic.git"}'
+curl localhost:8000/repos                                  # sync_status: pending -> syncing -> ready | failed
+curl -X POST 'localhost:8000/repos/<id>/sync?ref=shop-v1'  # a branch, tag or sha; default: default_branch
+```
+
+| Field | Meaning |
+|---|---|
+| `url` | `https://`, `ssh://`, `git@host:path`, `file://` or an absolute local path. No credentials in it |
+| `default_branch` | what a sync checks out when no `ref` is given (default `main`) |
+| `subdir` | index only this folder of the repo |
+| `release_pattern` | glob for the tags that are releases, e.g. `shop-v*` |
+| `auth_ref` | for private repos: the *name* of an env var `RCA_GIT_TOKEN_...` holding the token |
+
+A sync first asks the remote for the ref's commit (`git ls-remote`); if the checkout is already
+at it, nothing happens (`sync skipped: unchanged` in the worker log). Otherwise it clones (first
+time) or fetches, then checks out that commit. One sync per repo at a time (job id `sync:<id>`).
+Git never prompts, only https/ssh/file transports are allowed, and a token reaches git as an
+HTTP header through environment variables: never in the URL, `.git/config`, argv or logs.
 
 ## Sample shop service
 

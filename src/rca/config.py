@@ -14,6 +14,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 ENV_FILE = PROJECT_ROOT / ".env"
 LOG_FILE = PROJECT_ROOT / "logs" / "app.log"
+REPO_CACHE_DIR = PROJECT_ROOT / ".cache" / "repos"
 
 
 class DatabaseSettings(BaseSettings):
@@ -34,6 +35,8 @@ class Settings(DatabaseSettings):
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     # Job queue (arq). Default: deploy/docker-compose.yml's Redis. SecretStr: may hold a password.
     redis_url: SecretStr = SecretStr("redis://127.0.0.1:6379/0")
+    # Where the worker clones registered repos, one folder per repo name.
+    repo_cache_dir: Path = REPO_CACHE_DIR
 
 
 class ConfigError(Exception):

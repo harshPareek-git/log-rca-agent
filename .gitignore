@@ -19,3 +19,6 @@ __pycache__/
 
 # Sample shop runtime logs
 samples/shop/logs/
+
+# Repo checkouts made by the sync worker (settings.repo_cache_dir)
+.cache/

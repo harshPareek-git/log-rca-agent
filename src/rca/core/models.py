@@ -114,3 +114,88 @@ class InvestigationRequested(BaseModel):
     job_id: str
     investigation_status: InvestigationStatus
     enqueued: bool  # False: one was already queued/running/done, so nothing new was started
+
+
+# --- Repos -------------------------------------------------------------------------------------
+
+REPO_NAME_PATTERN = r"^[a-z0-9][a-z0-9._-]{0,62}$"  # also the checkout's folder name, so kept safe
+AUTH_REF_PATTERN = r"^RCA_GIT_TOKEN_[A-Z0-9_]{1,50}$"  # only these env vars can be read as tokens
+REMOTE_URL_PREFIXES = ("https://", "ssh://", "git@", "file://")
+
+
+class RepoSyncStatus(StrEnum):
+    PENDING = "pending"  # registered, never synced
+    SYNCING = "syncing"
+    READY = "ready"  # checkout is at synced_sha
+    FAILED = "failed"  # see sync_error
+
+
+class RepoCreate(BaseModel):
+    """Body of POST /repos."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(pattern=REPO_NAME_PATTERN, description="Short unique id, e.g. 'shop'")
+    url: str = Field(
+        min_length=1, max_length=500,
+        description="https://, ssh://, git@host:path or file:// URL; or an absolute local path (not in prod)",
+    )
+    default_branch: str = Field(default="main", pattern=r"^[A-Za-z0-9._/-]{1,200}$")
+    # A folder inside the repo to index instead of the whole repo, e.g. "samples/shop".
+    subdir: str | None = Field(default=None, pattern=r"^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$", max_length=300)
+    # Which git tags are releases, as a glob, e.g. "shop-v*". None: every tag.
+    release_pattern: str | None = Field(default=None, pattern=r"^[A-Za-z0-9._/*?-]{1,100}$")
+    # The NAME of an env var holding an access token for private repos, never the token itself.
+    auth_ref: str | None = Field(default=None, pattern=AUTH_REF_PATTERN)
+
+    @model_validator(mode="after")
+    def _check_url(self) -> "RepoCreate":
+        url = self.url
+        if url.startswith(REMOTE_URL_PREFIXES):
+            scheme_rest = url.split("://", 1)[-1]
+            host_part = scheme_rest.split("/", 1)[0]
+            # https://user:token@host leaks the token into logs and git config; use auth_ref.
+            if "@" in host_part and not url.startswith(("git@", "ssh://")):
+                raise ValueError("url must not contain credentials; put the token's env var name in auth_ref")
+        elif not url.startswith("/"):
+            raise ValueError("url must be https://, ssh://, git@host:path, file:// or an absolute local path")
+        if any(part == ".." for part in (self.subdir or "").split("/")):
+            raise ValueError("subdir must not contain '..'")
+        return self
+
+    @property
+    def is_local(self) -> bool:
+        return self.url.startswith(("/", "file://"))
+
+
+class RepoOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    name: str
+    url: str
+    default_branch: str
+    subdir: str | None
+    release_pattern: str | None
+    auth_ref: str | None
+    sync_status: RepoSyncStatus
+    synced_sha: str | None  # commit the checkout (and later the graph) is at
+    sync_error: str | None
+    last_synced_at: datetime | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class RepoPage(BaseModel):
+    items: list[RepoOut]
+    total: int
+    limit: int
+    offset: int
+
+
+class SyncRequested(BaseModel):
+    """POST /repos/{id}/sync."""
+
+    repo_id: uuid.UUID
+    job_id: str
+    enqueued: bool  # False: a sync for this repo is already queued or running
