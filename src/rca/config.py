@@ -7,7 +7,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import SecretStr, ValidationError
+from pydantic import Field, SecretStr, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # src/rca/config.py -> parents[0]=src/rca, [1]=src, [2]=project root
@@ -52,6 +52,11 @@ class Settings(DatabaseSettings):
     mcp_token: SecretStr | None = None
     mcp_host: str = "127.0.0.1"
     mcp_port: int = 8090
+    # Loki (logs). Defaults: deploy/docker-compose.yml's observability profile.
+    loki_url: str = "http://127.0.0.1:3100"
+    loki_timeout_s: float = Field(default=10.0, gt=0, le=120)
+    loki_max_window_minutes: int = Field(default=360, ge=1, le=10_080)  # longest range one query may cover
+    loki_max_lines: int = Field(default=5000, ge=1, le=50_000)  # most lines one query may return
     # Neo4j: the code knowledge graph. Defaults: deploy/docker-compose.yml's service.
     neo4j_url: str = "bolt://127.0.0.1:7687"
     neo4j_user: str = "neo4j"

@@ -654,6 +654,26 @@ name contains "log". Levels are normalized (`warn` -> `WARNING`, `exception` -> 
 with no literal text (`log.info("%s", x)`) is skipped: it would match every line. `static` holds
 the template's literal words, for a cheap prefilter before trying regexes.
 
+## Connectors
+
+Read-only clients for the systems an investigation gathers evidence from (`rca/connectors/`).
+Each has a timeout, retries timeouts, connection errors, 429 and 5xx with backoff (not other
+4xx), and hard caps that refuse an oversized question before it is sent (`QueryRejected`).
+
+**Loki** (`connectors/loki.py`):
+
+```python
+async with LokiClient.from_settings(settings) as loki:
+    result = await loki.query_range('{service="shop"} |= "ERROR"', start, end, limit=200)
+for entry in result.lines:          # newest first; entry.timestamp, entry.line, entry.labels
+    ...
+result.truncated                    # True when the limit was reached
+```
+
+Only log queries (a `{...}` selector plus filters) are allowed. The window must be at most
+`LOKI_MAX_WINDOW_MINUTES` (default 360) and the limit at most `LOKI_MAX_LINES` (5000).
+`LOKI_URL` defaults to the compose service and `LOKI_TIMEOUT_S` is 10 seconds.
+
 ## Runtime layer
 
 Services, deployments and incidents live in Postgres and are mirrored into the graph, where they

@@ -8,6 +8,7 @@ dependencies = [
     "asyncpg>=0.32.0",
     "fastapi[standard]>=0.165.2",
     "fastembed>=0.9.1",
+    "httpx>=0.29.0",
     "mcp>=2.3.0",
     "neo4j>=6.4.1",
     "openai>=3.65.0",

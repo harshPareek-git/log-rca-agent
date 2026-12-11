@@ -39,6 +39,12 @@ jobs:
         options: >-
           --health-cmd "wget -qO /dev/null http://127.0.0.1:7474 || exit 1"
           --health-interval 5s --health-timeout 3s --health-retries 30 --health-start-period 15s
+      loki:
+        image: grafana/loki:3.5.0  # its built-in local config; the connector tests push and query
+        ports: ["3100:3100"]
+        options: >-
+          --health-cmd "wget -qO- http://127.0.0.1:3100/ready | grep -q ready"
+          --health-interval 5s --health-timeout 3s --health-retries 30 --health-start-period 10s
       redis:
         image: redis:8-alpine
         ports: ["6379:6379"]
