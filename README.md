@@ -990,6 +990,32 @@ retry.
 The tests replay scripted Claude responses through an `httpx` mock transport
 (`tests/fake_claude.py`), so CI never calls the API.
 
+## RCA report
+
+When the agent stops investigating, it is asked for the report with structured output
+(`output_config.format` set to the JSON schema of `RCAReport` in `rca/agent/report.py`). The
+report has these parts:
+
+- summary
+- impact
+- timeline
+- root cause (commit, function, path and line)
+- contributing factors
+- ruled-out hypotheses
+- confidence, with its reason
+- remediation
+
+Every claim lists the evidence ids it rests on. `check_citations` rejects a report when:
+
+- a claim cites nothing;
+- a claim cites an id the run never produced (`E99`), or something that isn't an id;
+- the root cause names a commit or function that doesn't appear in the evidence it cites.
+
+A rejected report goes back to the model with the list of problems, up to two times. If it is
+still invalid after that, the run ends `incomplete` (`stop_reason=invalid_report`), and the last
+report is stored with its problems. `GET /investigations/{id}` returns
+`report = {report, valid, problems, revisions, text}`.
+
 ## Git history
 
 When a release is indexed, its **previous release** is the nearest ancestor commit that is

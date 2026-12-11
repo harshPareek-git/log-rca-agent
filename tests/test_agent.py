@@ -52,7 +52,23 @@ def body_of(result: str) -> dict:
     return json.loads(result.split("\n", 1)[1])
 
 
-def investigator(service: str):
+def v2_report(sha: str, root_evidence: list[str]) -> str:
+    return json.dumps({
+        "summary": {"text": "Checkout fails since shop-v2: charge_card reads a renamed config key.",
+                    "evidence": ["E1", "E2"]},
+        "impact": {"text": "Every checkout returns 500.", "evidence": ["E1"]},
+        "timeline": [{"time": "2026-12-11T17:21:37Z", "event": "shop-v2 deployed", "evidence": ["E4"]},
+                     {"time": "2026-12-11T17:24:42Z", "event": "first KeyError", "evidence": ["E1"]}],
+        "root_cause": {"summary": "commit renamed timeout_seconds in code but not in config", "commit": sha[:10],
+                       "function": "samples/shop/app.py::charge_card", "path": "samples/shop/app.py", "line": 79,
+                       "evidence": root_evidence},
+        "contributing_factors": [],
+        "ruled_out": [{"hypothesis": "infrastructure", "reason": "only charge_card fails", "evidence": ["E2"]}],
+        "confidence": "high", "confidence_reason": "traceback, diff and blame agree",
+        "remediation": [{"action": "roll back to shop-v1", "when": "now"}]})
+
+
+def investigator(service: str, reports: list[str] | None = None):
     """Plays the model: search the errors, ask where the first one comes from, read that function
     and what changed since v1 (code graph over MCP, git), conclude."""
     evidence = {}
@@ -83,6 +99,10 @@ def investigator(service: str):
             assert commit["subject"].startswith("shop: use clearer name") and commit["files"] == ["samples/shop/app.py"]
             assert "charge_card" in json.dumps(body_of(changes)["symbols"])
             return [tool_use("blame", {"path": "samples/shop/app.py", "start_line": 79, "end_line": 79}, 5)], "tool_use"
+        if turn >= 6:  # the report: structured output, no tools
+            assert body["output_config"]["format"]["type"] == "json_schema" and body["tool_choice"] == {"type": "none"}
+            assert body["messages"][-1]["role"] == "user"
+            return [text(reports[turn - 6])], "end_turn"
         [blame] = last_tool_results(body)
         assert blame.startswith("[E5] blame")
         [line] = body_of(blame)["lines"]
@@ -97,7 +117,8 @@ def investigator(service: str):
 async def test_the_agent_finds_the_v2_error_and_the_function_that_logs_it(v2, indexed_shop, db_session,
                                                                          neo4j_driver):
     incident, factory = v2
-    fake = FakeClaude(investigator(incident.service))
+    sha = indexed_shop.shas["shop-v2"]
+    fake = FakeClaude(investigator(incident.service, [v2_report(sha, ["E3", "E4", "E5"])]))
     events = []
 
     async def on_event(event):
@@ -107,7 +128,8 @@ async def test_the_agent_finds_the_v2_error_and_the_function_that_logs_it(v2, in
         result = await investigate(incident.id, session_factory=factory, driver=neo4j_driver,
                                    settings=indexed_shop.settings, client=fake.client(), on_event=on_event,
                                    connectors={"k8s": None, "loki": loki, "prom": None})  # code: in-process MCP
-    assert result.status is RunStatus.DONE and result.turns == 5
+    assert result.status is RunStatus.DONE and result.turns == 5 and result.revisions == 0
+    assert result.report is not None and result.report.root_cause.commit == sha[:10]  # names the bug commit
     assert f"{CHARGE} line 79" in result.final_text and "samples/shop/app.py::place_order logs" in result.final_text
 
     # what was sent: model, adaptive thinking, effort, cached system prompt, tools, refusal fallbacks
@@ -124,13 +146,44 @@ async def test_the_agent_finds_the_v2_error_and_the_function_that_logs_it(v2, in
     await db_session.refresh(run)
     assert run.status is RunStatus.DONE and run.finished_at is not None and run.stop_reason == "end_turn"
     roles = [m["role"] for m in run.transcript]
-    assert roles == ["user", "assistant"] * 5 and set(roles[2::2]) == {"user"}  # the full transcript
+    assert roles == ["user", "assistant"] * 6  # the full transcript, the report exchange included
     assert run.transcript[2]["content"][0]["type"] == "tool_result"
-    assert run.usage["input_tokens"] == 5000 and run.report["text"] == result.final_text
+    assert run.usage["input_tokens"] == 6000 and run.report["text"] == result.final_text
+    assert run.report["valid"] and run.report["report"]["root_cause"]["commit"] == sha[:10]
     evidence = await list_evidence(db_session, result.investigation_id)
     assert [(e.id, e.tool) for e in evidence] == [("E1", "search_logs"), ("E2", "find_log_source"),
                                                   ("E3", "get_symbol"), ("E4", "changes_between"), ("E5", "blame")]
     assert events[0] == "started" and events[-1] == "finished" and events.count("evidence") == 5
+
+
+async def test_a_report_citing_a_fake_id_is_sent_back_and_revised(v2, indexed_shop, neo4j_driver, db_session):
+    incident, factory = v2
+    sha = indexed_shop.shas["shop-v2"]
+    fake = FakeClaude(investigator(incident.service, [v2_report(sha, ["E3", "E4", "E9"]),
+                                                      v2_report(sha, ["E3", "E4"])]))
+    async with fake_loki(ERRORS) as loki:
+        result = await investigate(incident.id, session_factory=factory, driver=neo4j_driver,
+                                   settings=indexed_shop.settings, client=fake.client(),
+                                   connectors={"k8s": None, "loki": loki, "prom": None})
+    assert result.status is RunStatus.DONE and result.revisions == 1 and result.report_problems == []
+    rejection = fake.requests[-1]["messages"][-1]["content"]
+    assert "root_cause cites E9, which does not exist (the evidence is E1, E2, E3, E4, E5)" in rejection
+
+
+async def test_a_report_that_stays_invalid_ends_incomplete(v2, indexed_shop, neo4j_driver, db_session):
+    incident, factory = v2
+    sha = indexed_shop.shas["shop-v2"]
+    fake = FakeClaude(investigator(incident.service, [v2_report(sha, ["E1"])] * 3))  # E1, the logs, has no sha
+    async with fake_loki(ERRORS) as loki:
+        result = await investigate(incident.id, session_factory=factory, driver=neo4j_driver,
+                                   settings=indexed_shop.settings, client=fake.client(),
+                                   connectors={"k8s": None, "loki": loki, "prom": None})
+    assert (result.status, result.stop_reason, result.revisions) == (RunStatus.INCOMPLETE, "invalid_report", 2)
+    assert len(fake.requests) == 5 + 3  # the investigation, then the report and two revisions
+    run = await db_session.get(Investigation, result.investigation_id)
+    await db_session.refresh(run)
+    assert run.status is RunStatus.INCOMPLETE and run.report["valid"] is False
+    assert f"root_cause.commit {sha[:10]} does not appear in the evidence root_cause cites" in run.report["problems"]
 
 
 async def test_api_errors_fail_the_run_without_crashing(v2, indexed_shop, neo4j_driver, db_session):

@@ -25,9 +25,20 @@ from neo4j import AsyncDriver
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from rca.agent.codegraph import connect_code_graph
-from rca.agent.evidence import EvidenceStore
+from rca.agent.evidence import EvidenceStore, list_evidence, render
 from rca.agent.prompt import SYSTEM_PROMPT, first_message
 from rca.agent.redaction import Redactor
+from rca.agent.report import (
+    MAX_REVISIONS,
+    REPORT_REQUEST,
+    RCAReport,
+    as_dict,
+    check_citations,
+    parse_report,
+    report_format,
+    revision_request,
+    text_of,
+)
 from rca.agent.tools import ToolContext, build_tools
 from rca.config import Settings
 from rca.connectors.prometheus import PrometheusClient
@@ -78,6 +89,9 @@ class RunResult:
     stop_reason: str | None = None
     usage: dict[str, int] = field(default_factory=dict)
     turns: int = 0
+    report: RCAReport | None = None
+    report_problems: list[str] = field(default_factory=list)
+    revisions: int = 0
 
 
 def _jsonable(value: Any) -> Any:
@@ -174,6 +188,46 @@ def request_params(settings: Settings, tools: list[Any], first: str) -> dict[str
     return params
 
 
+def assistant_entry(message: Any) -> dict[str, Any]:
+    return {"role": "assistant", "content": _jsonable(list(message.content)), "stop_reason": message.stop_reason,
+            "model": message.model, "usage": _jsonable(message.usage)}
+
+
+def api_messages(transcript: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The transcript as Messages API input (only role and content)."""
+    return [{"role": m["role"], "content": m["content"]} for m in transcript]
+
+
+async def write_report(client: AsyncAnthropic, settings: Settings, tools: list[Any], transcript: list[dict[str, Any]],
+                       evidence: dict[str, str], result: "RunResult") -> None:
+    """Ask for the RCAReport (structured output) and check its citations; send problems back to be
+    fixed, up to MAX_REVISIONS times. Appends every exchange to `transcript`; sets result.report
+    (None if no valid one came back), result.report_problems and result.revisions."""
+    params = request_params(settings, tools, "")
+    params.pop("max_iterations")
+    params["tools"] = [t.to_dict() for t in tools]
+    params["tool_choice"] = {"type": "none"}
+    params["output_config"] = {**params["output_config"], "format": report_format()}
+    transcript.append({"role": "user", "content": REPORT_REQUEST})
+    for attempt in range(MAX_REVISIONS + 1):
+        params["messages"] = api_messages(transcript)
+        message = await client.beta.messages.create(**params)
+        add_usage(result.usage, message.usage)
+        transcript.append(assistant_entry(message))
+        result.revisions = attempt
+        if message.stop_reason in ("refusal", "max_tokens"):
+            result.report, result.report_problems = None, [f"the report request stopped: {message.stop_reason}"]
+            return
+        report, problems = parse_report(text_of(message))
+        if report is not None:
+            problems = check_citations(report, evidence)
+        result.report, result.report_problems = report, problems
+        if not problems:
+            return
+        if attempt < MAX_REVISIONS:
+            transcript.append({"role": "user", "content": revision_request(problems)})
+
+
 async def investigate(incident_id: uuid.UUID, *, session_factory: async_sessionmaker[AsyncSession],
                       driver: AsyncDriver, settings: Settings, client: AsyncAnthropic | None = None,
                       on_event: EventSink | None = None, connectors: dict[str, Any] | None = None) -> RunResult:
@@ -209,15 +263,14 @@ async def investigate(incident_id: uuid.UUID, *, session_factory: async_sessionm
                               loki=conn["loki"], prom=conn["prom"], k8s=conn["k8s"], code=conn["code"],
                               repo_name=repo.name if repo else None, checkout=Path(checkout) if checkout else None,
                               subdir=repo.subdir if repo else None, extra={"settings": settings})
-            runner = client.beta.messages.tool_runner(**request_params(settings, build_tools(ctx), first))
+            tools = build_tools(ctx)
+            runner = client.beta.messages.tool_runner(**request_params(settings, tools, first))
             last = None
             async for message in runner:
                 last = message
                 result.turns += 1
                 add_usage(result.usage, message.usage)
-                transcript.append({"role": "assistant", "content": _jsonable(list(message.content)),
-                                   "stop_reason": message.stop_reason, "model": message.model,
-                                   "usage": _jsonable(message.usage)})
+                transcript.append(assistant_entry(message))
                 for block in message.content:
                     if block.type == "text" and block.text.strip():
                         await emit({"type": "text", "text": block.text[:2000]})
@@ -231,6 +284,13 @@ async def investigate(incident_id: uuid.UUID, *, session_factory: async_sessionm
             result.stop_reason = last.stop_reason if last is not None else None
             result.final_text = final_text(last) if last is not None else ""
             result.status = RunStatus.DONE if result.stop_reason == "end_turn" else RunStatus.INCOMPLETE
+            if result.status is RunStatus.DONE:
+                await emit({"type": "report", "status": "writing"})
+                async with session_factory() as session:
+                    evidence = {e.id: render(e) for e in await list_evidence(session, run_id)}
+                await write_report(client, settings, tools, transcript, evidence, result)
+                if result.report_problems:
+                    result.status, result.stop_reason = RunStatus.INCOMPLETE, "invalid_report"
     except (anthropic.APIError, anthropic.CredentialsError, TypeError) as e:
         if isinstance(e, TypeError) and "authentication method" not in str(e):
             await _finish(session_factory, run_id, RunStatus.FAILED, stop_reason="crashed", error=repr(e)[:2000])
@@ -250,8 +310,9 @@ async def investigate(incident_id: uuid.UUID, *, session_factory: async_sessionm
         await _finish(session_factory, run_id, RunStatus.FAILED, stop_reason="crashed", error=repr(e)[:2000])
         await emit({"type": "finished", "status": "failed", "error": repr(e)[:500]})
         raise
-    await _save(session_factory, run_id, transcript=transcript, usage=dict(result.usage),
-                report={"text": result.final_text} if result.final_text else None)
+    report = {"text": result.final_text, "report": as_dict(result.report), "valid": not result.report_problems,
+              "problems": result.report_problems, "revisions": result.revisions}
+    await _save(session_factory, run_id, transcript=transcript, usage=dict(result.usage), report=report)
     await _finish(session_factory, run_id, result.status, stop_reason=result.stop_reason)
     log.info("investigation_finished", status=result.status.value, turns=result.turns, usage=result.usage)
     await emit({"type": "finished", "status": result.status.value, "stop_reason": result.stop_reason})
