@@ -31,8 +31,10 @@ def main() -> int:
             print(f"error: {e}", file=sys.stderr)
             return 1
     if args.json:
-        for record in [*result.nodes, *result.edges]:
-            print(json.dumps({"type": type(record).__name__, **dataclasses.asdict(record)}))
+        for node in result.nodes:
+            print(json.dumps({"type": "node", **dataclasses.asdict(node)}))
+        for edge in result.edges:
+            print(json.dumps({"type": "edge", **dataclasses.asdict(edge)}))
         return 0
     print(f"{result.parser}: {len(result.nodes)} nodes, {len(result.edges)} edges")
     for kind, n in sorted(Counter(n.kind.value for n in result.nodes).items()):
