@@ -5,14 +5,18 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 import structlog
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+from neo4j.exceptions import DriverError, Neo4jError
 
+from rca.api.graph import router as graph_router
 from rca.api.incidents import router as incidents_router
 from rca.api.middleware import request_context
 from rca.api.repos import router as repos_router
 from rca.api.routes import router
 from rca.config import Settings, get_settings
 from rca.db.session import make_engine, make_session_factory
+from rca.graph.driver import make_driver
 from rca.logging_setup import configure_logging
 
 logger = structlog.get_logger(__name__)
@@ -26,11 +30,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.session_factory = make_session_factory(engine)
     app.state.job_queue = None  # arq Redis pool, opened on first use (see deps.get_job_queue)
     app.state.job_queue_lock = asyncio.Lock()
+    app.state.neo4j = make_driver(app.state.settings)  # lazy, like the engine
     logger.info("app started", env=app.state.settings.env)
     try:
         yield
     finally:
         await engine.dispose()  # close pooled connections cleanly
+        await app.state.neo4j.close()
         if app.state.job_queue is not None:
             await app.state.job_queue.aclose()
         logger.info("app stopped")
@@ -47,4 +53,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(router)
     app.include_router(incidents_router)
     app.include_router(repos_router)
+    app.include_router(graph_router)
+    app.add_exception_handler(DriverError, _graph_unavailable)
+    app.add_exception_handler(Neo4jError, _graph_unavailable)
     return app
+
+
+async def _graph_unavailable(request: Request, exc: Exception) -> JSONResponse:
+    """Neo4j down or failing: 503 instead of a 500 with a stack trace."""
+    logger.error("code graph unavailable", error=exc.__class__.__name__)
+    return JSONResponse({"detail": "code graph unavailable"}, status_code=503)

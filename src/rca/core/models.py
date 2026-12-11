@@ -199,3 +199,78 @@ class SyncRequested(BaseModel):
     repo_id: uuid.UUID
     job_id: str
     enqueued: bool  # False: a sync for this repo is already queued or running
+
+
+# --- Code graph queries ------------------------------------------------------------------------
+
+
+class GraphSymbol(BaseModel):
+    qualname: str  # for an interface (route/topic/database): its name, e.g. "POST /checkout"
+    kind: str  # function, class, ... or HttpRoute / Topic / Database
+    repo: str | None = None  # repo name; None for interfaces, which are shared
+    path: str | None = None
+    start_line: int | None = None
+    end_line: int | None = None
+
+
+class Neighbor(BaseModel):
+    symbol: GraphSymbol
+    depth: int  # hops from the starting symbol (a hop through a route or topic counts)
+    via: list[str]  # the chain from this symbol to the starting one (callers) or from it (callees)
+
+
+class NeighborList(BaseModel):
+    release: str  # the commit the query was answered at
+    symbol: GraphSymbol
+    direction: str  # "callers" | "callees"
+    depth: int
+    items: list[Neighbor]
+    truncated: bool  # True if the row limit cut the result short
+
+
+class GraphPath(BaseModel):
+    release: str
+    found: bool
+    nodes: list[GraphSymbol]  # from -> ... -> to, including routes/topics crossed on the way
+
+
+class Flow(BaseModel):
+    entry: GraphSymbol
+    triggers: list[str]  # what starts it: "POST /checkout", "topic orders.created", or "main"
+    steps: list[Neighbor]
+    truncated: bool
+
+
+class FlowList(BaseModel):
+    release: str
+    flows: list[Flow]
+    truncated: bool
+
+
+class Impact(BaseModel):
+    release: str
+    symbol: GraphSymbol
+    callers: list[Neighbor]  # everything that reaches it, across services
+    entry_points: list[str]  # routes/topics through which a request can reach it
+    tests: list[GraphSymbol]  # tests of it or of its callers
+    truncated: bool
+
+
+class Change(BaseModel):
+    change: str  # "added" | "removed" | "modified"
+    symbol: GraphSymbol
+
+
+class ChangeList(BaseModel):
+    from_release: str
+    to_release: str
+    items: list[Change]
+    truncated: bool
+
+
+class SourceLines(BaseModel):
+    release: str
+    path: str
+    start_line: int
+    end_line: int
+    lines: list[str]  # lines start_line..end_line of the file at that release

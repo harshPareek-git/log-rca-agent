@@ -43,8 +43,9 @@ def _env(token: str | None) -> dict[str, str]:
     return env
 
 
-def run_git(*args: str, cwd: Path | None = None, token: str | None = None, timeout: float = GIT_TIMEOUT) -> str:
-    """Run git and return stdout (stripped). Raises GitError with git's own message."""
+def run_git(*args: str, cwd: Path | None = None, token: str | None = None, timeout: float = GIT_TIMEOUT,
+            strip: bool = True) -> str:
+    """Run git and return stdout (stripped unless strip=False). Raises GitError with git's own message."""
     try:
         proc = subprocess.run(
             ["git", *args], cwd=cwd, env=_env(token), capture_output=True, text=True, timeout=timeout,
@@ -57,7 +58,7 @@ def run_git(*args: str, cwd: Path | None = None, token: str | None = None, timeo
         if token:
             message = message.replace(token, "***")
         raise GitError(f"git {args[0]} failed: {message[-2000:]}")
-    return proc.stdout.strip()
+    return proc.stdout.strip() if strip else proc.stdout
 
 
 def remote_head(url: str, ref: str, token: str | None = None) -> str:

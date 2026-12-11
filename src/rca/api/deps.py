@@ -9,6 +9,7 @@ from typing import Annotated
 from arq import ArqRedis, create_pool
 from arq.connections import RedisSettings
 from fastapi import Depends, HTTPException, Request
+from neo4j import AsyncDriver
 from redis.exceptions import RedisError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -66,3 +67,12 @@ async def get_job_queue(request: Request) -> ArqRedis:
 
 
 JobQueue = Annotated[ArqRedis, Depends(get_job_queue)]
+
+
+def get_graph_driver(request: Request) -> AsyncDriver:
+    """The app's Neo4j driver (lazy: connects on the first query)."""
+    driver: AsyncDriver = request.app.state.neo4j
+    return driver
+
+
+GraphDriver = Annotated[AsyncDriver, Depends(get_graph_driver)]

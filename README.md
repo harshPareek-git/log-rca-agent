@@ -92,6 +92,7 @@ src/rca/
 │   ├── factory.py     create_app(settings=None) + lifespan (DB engine open/close)
 │   ├── incidents.py   /incidents: create, get, list (paginated)
 │   ├── repos.py       /repos: register, list, get, sync
+│   ├── graph.py       /repos/{id}/graph: read-only code graph queries
 │   ├── middleware.py  request_id per request: on every log line and in X-Request-ID
 │   └── routes.py      /health, /logs/search, /rca; turns core errors into status codes
 ├── code/              reading source code into a graph (no database code here)
@@ -107,6 +108,7 @@ src/rca/
 ├── graph/             the code graph in Neo4j
 │   ├── driver.py      make_driver(settings)
 │   ├── store.py       schema, load_release() / load_release_incremental(), release_graph()
+│   ├── queries.py     GraphReader: release-pinned lookups, BFS callers/callees, paths, flows, changes
 │   └── indexer.py     GraphIndexer: parse a checkout (full or incremental), load it as a release
 ├── core/              logic: no FastAPI, reusable from scripts, workers, a CLI
 │   ├── analysis.py    analyze(): prompt, LLM call, validation, retry
@@ -139,6 +141,7 @@ tests/
 ├── test_db.py         Incident round trip, JSONB query, CHECK constraint, lifespan
 ├── test_graph.py      Neo4j: idempotent loads, shared symbols, graph as of a release; sync end to end
 ├── test_links.py      link detectors, overlay rules, two services joined through an HTTP route
+├── test_graph_api.py  /graph endpoints on a synced repo: pinning, limits, paths, changes, source jail
 ├── test_incident_queries.py  db/incidents.py: create, get, pagination, filters
 ├── test_incidents_api.py     /incidents endpoints: 201/404/422, pagination, filters
 ├── test_investigations.py    /investigate rules, the job, a real arq worker (burst mode)
@@ -321,6 +324,10 @@ To follow one request: `uv run fastapi dev src/rca/api/app.py | grep 521d1e8f`, 
 | GET | `/incidents/{id}` | One incident, including `context_pack`; `404` if unknown |
 | GET | `/incidents?limit=&offset=&service=&status=` | Incidents, newest `started_at` first (`limit` 1–100, default 20) |
 | POST | `/incidents/{id}/investigate` | Start a background investigation; `202` if started, `200` if one is already queued/running/done |
+| POST | `/repos` | Register a git repo and start its first sync; `201` (see "Repos") |
+| GET | `/repos`, `/repos/{id}` | Registered repos with their sync status |
+| POST | `/repos/{id}/sync?ref=&reindex=` | Fetch and index new commits/releases; `202`, or `200` if one is already running |
+| GET | `/repos/{id}/graph/...` | Read-only code graph queries (see "Querying the code graph") |
 
 `/rca` errors:
 
@@ -545,6 +552,41 @@ so after editing it run `POST /repos/{id}/sync?reindex=true`.
 MATCH p = (a:Symbol)-[:CALLS*0..3]->()-[:CALLS_HTTP]->(r:HttpRoute)-[:HANDLED_BY]->(h:Symbol)
 WHERE a.name = 'checkout' AND a.repo_id <> h.repo_id
 RETURN [n IN nodes(p) | coalesce(n.qualname, n.name)] AS path
+```
+
+## Querying the code graph
+
+Read-only endpoints under `/repos/{id}/graph`, each answered **as of one release**: `release` is a
+sha, a sha prefix, a tag or a branch (default: the repo's last synced commit). When a path crosses
+into another repo (through a route or topic), that repo is read at its last synced commit. A
+`symbol` is a qualname (`samples/shop/app.py::charge_card`) or a short name if only one symbol
+has it (otherwise `409` lists the candidates).
+
+| Endpoint | Answers | Limits |
+|---|---|---|
+| `GET symbols?q=` | symbols by qualname or name (exact first, then name prefix) | `limit` ≤ 100 |
+| `GET callers?symbol=&depth=` | who calls it, and who calls them; `via` shows each chain | `depth` ≤ 6, `limit` ≤ 500 |
+| `GET callees?symbol=&depth=` | what it calls, transitively | same |
+| `GET path?from=&to=&to_repo=` | shortest call path between two symbols, through routes/topics | `max_depth` ≤ 10 |
+| `GET flows?depth=` | entry points (route handlers, topic consumers, `main`) and what each calls | `limit` ≤ 100 entries, `steps` ≤ 200 |
+| `GET impact?symbol=` | callers across services, the routes/topics that reach it, tests of it and its callers | `depth` ≤ 6, `limit` ≤ 500 |
+| `GET changes?from=&to=&kind=` | symbols added, removed or modified (code changed) between two releases | `limit` ≤ 500 |
+| `GET source?symbol=` or `?path=&start=&end=` | source lines at that release, from git objects | ≤ 400 lines |
+
+`cross_service=false` on callers/callees/flows keeps to plain `CALLS` edges. Results say
+`truncated: true` when a limit cut them short. `source` reads `git show <sha>:<path>` from the
+repo's clone, and only for paths that are files in that release's graph, so `../`, absolute paths,
+`.env` or anything the parser didn't index are `404`.
+
+```bash
+B=localhost:8000/repos/<shop id>/graph
+curl "$B/callers?symbol=charge_card&depth=2&release=shop-v1"
+# place_order (depth 1), checkout (depth 2, via checkout -> place_order -> charge_card)
+curl "$B/changes?from=shop-v1&to=shop-v2"
+# modified samples/shop/app.py, modified samples/shop/app.py::charge_card
+curl "$B/path?from=samples/shop/traffic.py::main&to=charge_card"
+# main -> POST /checkout -> checkout -> place_order -> charge_card
+curl "$B/source?symbol=charge_card&release=shop-v1"
 ```
 
 ## Sample logs
