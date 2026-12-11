@@ -1,0 +1,48 @@
+# What the RCA agent may do in the shop namespace: read pods, events, deployments and
+# replicasets. Nothing else (no secrets, no exec, no writes).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: rca-reader
+  namespace: shop
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: rca-reader
+  namespace: shop
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "events"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["events.k8s.io"]
+    resources: ["events"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments", "replicasets"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: rca-reader
+  namespace: shop
+subjects:
+  - kind: ServiceAccount
+    name: rca-reader
+    namespace: shop
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: rca-reader
+---
+# A long-lived token for the ServiceAccount (local cluster only; up.sh copies it to
+# .cache/k8s/token, which is gitignored).
+apiVersion: v1
+kind: Secret
+metadata:
+  name: rca-reader-token
+  namespace: shop
+  annotations:
+    kubernetes.io/service-account.name: rca-reader
+type: kubernetes.io/service-account-token

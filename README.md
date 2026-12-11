@@ -703,6 +703,31 @@ spike:
 16:31:21 rate=0.82/s err= 88.9%   (the rest are the healthcheck's 200s)
 ```
 
+**Kubernetes** (`connectors/k8s.py`), with the shop in a local kind cluster:
+
+```bash
+brew install kind                         # once
+deploy/k8s/up.sh                          # cluster "rca", shop at v1, read-only ServiceAccount
+kubectl --context kind-rca -n shop set image deployment/shop shop=rca-shop:v2
+export K8S_API_URL=$(cat .cache/k8s/api_url) K8S_TOKEN_FILE=.cache/k8s/token \
+       K8S_CA_FILE=.cache/k8s/ca.crt K8S_NAMESPACE=shop
+```
+
+```python
+async with K8sClient.from_settings(settings) as k8s:
+    await k8s.rollout_history("shop")  # [rev 1 tags=['v1'] replicas=0, rev 2 tags=['v2'] current]
+    await k8s.pods("app=shop")         # restarts, state, last_reason ("OOMKilled"?), exit code, image
+    await k8s.events(since=start)      # newest first: Killing, BackOff, ScalingReplicaSet, ...
+```
+
+The connector authenticates with the `rca-reader` ServiceAccount's token. Its Role
+(`deploy/k8s/rbac.yaml`) only allows get/list/watch on pods, events, deployments and
+replicasets in `shop`, so reading secrets or deleting a pod returns 403. `up.sh` writes the
+token, CA and API URL to `.cache/k8s/` (gitignored, mode 600). Inside a cluster, leave the
+settings unset and the pod's own ServiceAccount is used. Names and selectors are validated
+before sending, and lists are capped at 500 items. The cluster uses about 600 MB;
+`kind delete cluster --name rca` removes it.
+
 ## Runtime layer
 
 Services, deployments and incidents live in Postgres and are mirrored into the graph, where they

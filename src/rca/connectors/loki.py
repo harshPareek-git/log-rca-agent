@@ -59,9 +59,10 @@ class LokiClient:
 
     @classmethod
     def from_settings(cls, settings: Settings, **kwargs: Any) -> Self:
-        return cls(settings.loki_url, timeout_s=settings.loki_timeout_s,
-                   max_window=timedelta(minutes=settings.loki_max_window_minutes),
-                   max_lines=settings.loki_max_lines, **kwargs)
+        options: dict[str, Any] = {"timeout_s": settings.loki_timeout_s,
+                                   "max_window": timedelta(minutes=settings.loki_max_window_minutes),
+                                   "max_lines": settings.loki_max_lines, **kwargs}  # the caller's win
+        return cls(settings.loki_url, **options)
 
     async def __aenter__(self) -> Self:
         return self

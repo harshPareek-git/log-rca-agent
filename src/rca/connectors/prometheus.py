@@ -97,8 +97,10 @@ class PrometheusClient:
 
     @classmethod
     def from_settings(cls, settings: Settings, **kwargs: Any) -> Self:
-        return cls(settings.prometheus_url, timeout_s=settings.prometheus_timeout_s,
-                   max_window=timedelta(minutes=settings.prometheus_max_window_minutes), **kwargs)
+        options: dict[str, Any] = {"timeout_s": settings.prometheus_timeout_s,
+                                   "max_window": timedelta(minutes=settings.prometheus_max_window_minutes),
+                                   **kwargs}  # the caller's win
+        return cls(settings.prometheus_url, **options)
 
     async def __aenter__(self) -> Self:
         return self

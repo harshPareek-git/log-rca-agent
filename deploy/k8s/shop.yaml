@@ -1,0 +1,58 @@
+# The sample shop in Kubernetes. Images are loaded into kind by up.sh (never pulled).
+# Roll out another release:
+#   kubectl -n shop set image deployment/shop shop=rca-shop:v2
+#   kubectl -n shop annotate deployment/shop kubernetes.io/change-cause="shop v2" --overwrite
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: shop
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shop
+  namespace: shop
+  labels:
+    app: shop
+  annotations:
+    kubernetes.io/change-cause: "shop v1"
+spec:
+  replicas: 2
+  revisionHistoryLimit: 10  # old ReplicaSets are the rollout history the connector reads
+  selector:
+    matchLabels:
+      app: shop
+  template:
+    metadata:
+      labels:
+        app: shop
+    spec:
+      containers:
+        - name: shop
+          image: rca-shop:v1
+          imagePullPolicy: Never
+          ports:
+            - containerPort: 8000
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: shop
+  namespace: shop
+spec:
+  selector:
+    app: shop
+  ports:
+    - port: 8000
+      targetPort: 8000

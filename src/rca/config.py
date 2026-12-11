@@ -61,6 +61,13 @@ class Settings(DatabaseSettings):
     prometheus_url: str = "http://127.0.0.1:9090"
     prometheus_timeout_s: float = Field(default=10.0, gt=0, le=120)
     prometheus_max_window_minutes: int = Field(default=1440, ge=1, le=43_200)  # longest range one query may cover
+    # Kubernetes (read-only ServiceAccount; deploy/k8s/up.sh writes these files for the kind cluster).
+    # Inside a cluster, leave them unset: the pod's own ServiceAccount is used.
+    k8s_api_url: str | None = None
+    k8s_token_file: Path | None = None
+    k8s_ca_file: Path | None = None
+    k8s_namespace: str = "default"
+    k8s_timeout_s: float = Field(default=10.0, gt=0, le=120)
     # Neo4j: the code knowledge graph. Defaults: deploy/docker-compose.yml's service.
     neo4j_url: str = "bolt://127.0.0.1:7687"
     neo4j_user: str = "neo4j"
