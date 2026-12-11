@@ -13,8 +13,9 @@ re-run server-side on a fallback model (beta `server-side-fallback-2026-07-01`, 
 import json
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 import anthropic
@@ -23,17 +24,20 @@ from anthropic import AsyncAnthropic
 from neo4j import AsyncDriver
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from rca.agent.codegraph import connect_code_graph
 from rca.agent.evidence import EvidenceStore
 from rca.agent.prompt import SYSTEM_PROMPT, first_message
 from rca.agent.redaction import Redactor
 from rca.agent.tools import ToolContext, build_tools
 from rca.config import Settings
+from rca.connectors.prometheus import PrometheusClient
 from rca.core.models import RunStatus
 from rca.correlate.deploy_timeline import open_sources
 from rca.correlate.suspects import save_context_pack
 from rca.db import investigations as runs
 from rca.db import runtime as db
 from rca.db.models import Incident, Investigation
+from rca.repos.sync import checkout_dir
 
 logger = structlog.get_logger(__name__)
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
@@ -57,6 +61,13 @@ def make_client(settings: Settings) -> AsyncAnthropic:
     if settings.anthropic_base_url:
         kwargs["base_url"] = settings.anthropic_base_url
     return AsyncAnthropic(**kwargs)
+
+
+@dataclass
+class RepoInfo:
+    id: str
+    name: str
+    subdir: str | None
 
 
 @dataclass
@@ -105,31 +116,45 @@ async def _finish(session_factory: async_sessionmaker[AsyncSession], run_id: uui
 
 
 async def prepare(session_factory: async_sessionmaker[AsyncSession], driver: AsyncDriver, settings: Settings,
-                  incident_id: uuid.UUID) -> tuple[Incident, dict[str, Any], str | None, uuid.UUID]:
-    """(incident, its context pack -- built now if missing, the service's repo id, a new run's id)."""
+                  incident_id: uuid.UUID) -> tuple[Incident, dict[str, Any], RepoInfo | None, uuid.UUID]:
+    """(incident, its context pack -- built now if missing, the service's repo, a new run's id)."""
     async with session_factory() as session:
         incident = await session.get(Incident, incident_id)
         if incident is None:
             raise LookupError(f"incident {incident_id} not found")
         try:
             _svc, repo = await db.get_service(session, incident.service)
-            repo_id: str | None = str(repo.id)
+            info: RepoInfo | None = RepoInfo(id=str(repo.id), name=repo.name, subdir=repo.subdir)
         except db.UnknownService:
-            repo_id = None
-        if not incident.context_pack and repo_id is not None:
+            info = None
+        if not incident.context_pack and info is not None:
             await save_context_pack(session, driver, settings, incident)
         run = await runs.create_investigation(session, incident.id, model=settings.agent_model)
         await session.commit()
-        return incident, dict(incident.context_pack or {}), repo_id, run.id
+        return incident, dict(incident.context_pack or {}), info, run.id
 
 
 @asynccontextmanager
-async def _sources(settings: Settings, given: tuple[Any, Any] | None) -> AsyncIterator[tuple[Any, Any]]:
-    if given is not None:
-        yield given
-    else:
-        async with open_sources(settings) as opened:
-            yield opened
+async def open_connectors(settings: Settings, session_factory: async_sessionmaker[AsyncSession], driver: AsyncDriver,
+                          given: dict[str, Any] | None = None) -> AsyncIterator[dict[str, Any]]:
+    """k8s, loki, prom and code (the code graph), opened from settings unless `given` has them."""
+    found = dict(given or {})
+    async with AsyncExitStack() as stack:
+        if "loki" not in found or "k8s" not in found:
+            k8s, loki = await stack.enter_async_context(open_sources(settings))
+            found.setdefault("k8s", k8s)
+            found.setdefault("loki", loki)
+        if "prom" not in found:
+            prom = PrometheusClient.from_settings(settings)
+            stack.push_async_callback(prom.aclose)
+            found["prom"] = prom
+        if "code" not in found:
+            try:
+                found["code"] = await stack.enter_async_context(connect_code_graph(settings, session_factory, driver))
+            except Exception as e:  # the code tools say "not available"; the others still work
+                logger.warning("code_graph_unavailable", error=repr(e)[:300])
+                found["code"] = None
+        yield found
 
 
 def request_params(settings: Settings, tools: list[Any], first: str) -> dict[str, Any]:
@@ -151,10 +176,10 @@ def request_params(settings: Settings, tools: list[Any], first: str) -> dict[str
 
 async def investigate(incident_id: uuid.UUID, *, session_factory: async_sessionmaker[AsyncSession],
                       driver: AsyncDriver, settings: Settings, client: AsyncAnthropic | None = None,
-                      on_event: EventSink | None = None, sources: tuple[Any, Any] | None = None) -> RunResult:
+                      on_event: EventSink | None = None, connectors: dict[str, Any] | None = None) -> RunResult:
     """Run the agent on an incident until it concludes (or fails); every turn is saved as it happens.
-    `sources`: (k8s, loki) clients to use instead of opening the configured ones (tests)."""
-    incident, pack, repo_id, run_id = await prepare(session_factory, driver, settings, incident_id)
+    `connectors`: k8s / loki / prom / code / checkout to use instead of the configured ones (tests)."""
+    incident, pack, repo, run_id = await prepare(session_factory, driver, settings, incident_id)
     log = logger.bind(investigation_id=str(run_id), incident_id=str(incident_id))
     result = RunResult(investigation_id=run_id, status=RunStatus.RUNNING)
 
@@ -175,10 +200,15 @@ async def investigate(incident_id: uuid.UUID, *, session_factory: async_sessionm
     await emit({"type": "started", "model": settings.agent_model})
     try:
         client = client or make_client(settings)
-        async with _sources(settings, sources) as (k8s, loki):
+        async with open_connectors(settings, session_factory, driver, connectors) as conn:
+            checkout = conn.get("checkout")
+            if checkout is None and repo is not None and (checkout_dir(settings, repo.name) / ".git").exists():
+                checkout = checkout_dir(settings, repo.name)
             ctx = ToolContext(store=store, service=incident.service, started_at=incident.started_at, driver=driver,
-                              repo_id=repo_id, release_sha=(pack.get("release") or {}).get("sha"), loki=loki,
-                              extra={"k8s": k8s, "settings": settings})
+                              repo_id=repo.id if repo else None, release_sha=(pack.get("release") or {}).get("sha"),
+                              loki=conn["loki"], prom=conn["prom"], k8s=conn["k8s"], code=conn["code"],
+                              repo_name=repo.name if repo else None, checkout=Path(checkout) if checkout else None,
+                              subdir=repo.subdir if repo else None, extra={"settings": settings})
             runner = client.beta.messages.tool_runner(**request_params(settings, build_tools(ctx), first))
             last = None
             async for message in runner:

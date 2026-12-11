@@ -951,9 +951,29 @@ Creating an incident queues the `investigate` job. The worker runs `rca.agent.ru
 4. Save the transcript and token usage after every turn. The run finishes `done` (the model
    stopped), `incomplete` (the iteration cap was hit) or `failed`.
 
-The v1 tools are `search_logs(logql, minutes_before, minutes_after, limit)`, which queries Loki
-around the incident start, and `find_log_source(log_line)`, which maps a log line to the code
-that printed it.
+The tools (`rca/agent/tools.py`). Time windows are given in minutes around the incident's start.
+Releases default to the one that was running when the incident started.
+
+| Tool | Source | What it returns |
+|---|---|---|
+| `search_logs` | Loki | log lines, oldest first (max 200) |
+| `find_log_source` | code graph | the log statement and resolved traceback frames for a line |
+| `query_metric` | Prometheus | per series: min/max/mean/last and at most 30 points |
+| `service_health` | Prometheus | request rate, 5xx %, p99 |
+| `k8s_events` | Kubernetes | events in the window, newest first (max 50) |
+| `rollout_history` | Kubernetes | revisions with image tags and ConfigMaps |
+| `code_search` | MCP server | semantic or by-name symbol search |
+| `get_symbol` | MCP server | source of a symbol, or file lines, at a release |
+| `graph_neighbors` | MCP server | callers or callees, up to 4 hops |
+| `changes_between` | git + MCP server | commits (with files) and symbols changed between releases |
+| `get_diff` | git | unified diff, for the service folder or one path (max 7,000 chars) |
+| `blame` | git | the commit, author and subject of each line (max 80 lines) |
+
+The code tools are clients of the MCP server (RCA-26). By default it runs in-process; set
+`MCP_URL` (with `MCP_TOKEN`) to use a remote one. The git tools read the repo's local checkout
+under `REPO_CACHE_DIR`. Refs and paths are validated, so `-`-prefixed refs and `..` paths are
+refused. If a connector isn't configured, its tools return an error the model can read, and the
+other tools keep working.
 
 Credentials: run `ant auth login`, or set `ANTHROPIC_API_KEY`. If neither is present, the run
 fails at once with `stop_reason=not_configured`, and the incident is marked failed. It does not

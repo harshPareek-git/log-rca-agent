@@ -24,6 +24,7 @@ from rca.db.models import Investigation
 pytestmark = pytest.mark.anyio
 STARTED = datetime(2026, 12, 11, 17, 24, 37, tzinfo=UTC)
 CHARGE = "samples/shop/app.py::charge_card"
+NONE = {"k8s": None, "loki": None, "prom": None, "code": None}
 ERRORS = [(ns(STARTED + timedelta(seconds=5 * i)), V2_ERROR) for i in range(6)]
 
 
@@ -52,8 +53,13 @@ def body_of(result: str) -> dict:
 
 
 def investigator(service: str):
-    """Plays the model: search the errors, ask where the first one comes from, conclude."""
+    """Plays the model: search the errors, ask where the first one comes from, read that function
+    and what changed since v1 (code graph over MCP, git), conclude."""
+    evidence = {}
+
     def script(body, turn):
+        for result in last_tool_results(body) if turn > 1 else []:
+            evidence[result.split(" ", 1)[0].strip("[]")] = result
         if turn == 1:
             assert "<context_pack>" in body["messages"][0]["content"]
             return [text("Checking the errors."),
@@ -64,9 +70,24 @@ def investigator(service: str):
             assert result.startswith("[E1] search_logs")
             line = body_of(result)["lines"][0]["line"]
             return [tool_use("find_log_source", {"log_line": line}, 2)], "tool_use"
-        [result] = last_tool_results(body)
-        assert result.startswith("[E2] find_log_source")
-        found = body_of(result)
+        if turn == 3:
+            [result] = last_tool_results(body)
+            assert result.startswith("[E2] find_log_source")
+            return [tool_use("get_symbol", {"symbol": "charge_card"}, 3),
+                    tool_use("changes_between", {"from_release": "shop-v1"}, 4)], "tool_use"
+        if turn == 4:
+            source, changes = last_tool_results(body)
+            assert source.startswith("[E3] get_symbol") and changes.startswith("[E4] changes_between")
+            assert any("timeout_seconds" in line for line in body_of(source)["lines"])
+            [commit] = body_of(changes)["commits"]
+            assert commit["subject"].startswith("shop: use clearer name") and commit["files"] == ["samples/shop/app.py"]
+            assert "charge_card" in json.dumps(body_of(changes)["symbols"])
+            return [tool_use("blame", {"path": "samples/shop/app.py", "start_line": 79, "end_line": 79}, 5)], "tool_use"
+        [blame] = last_tool_results(body)
+        assert blame.startswith("[E5] blame")
+        [line] = body_of(blame)["lines"]
+        assert body_of(blame)["commits"][line["sha"]]["summary"].startswith("shop: use clearer name")
+        found = body_of(evidence["E2"])
         top = found["tracebacks"][0]["culprit"]
         return [text(f"Root cause: {top['function']} line {top['line']} raises KeyError 'timeout_seconds' [E1][E2]; "
                      f"{found['log_statement']['function']} logs it as Checkout failed [E2].")], "end_turn"
@@ -85,8 +106,8 @@ async def test_the_agent_finds_the_v2_error_and_the_function_that_logs_it(v2, in
     async with fake_loki(ERRORS) as loki:
         result = await investigate(incident.id, session_factory=factory, driver=neo4j_driver,
                                    settings=indexed_shop.settings, client=fake.client(), on_event=on_event,
-                                   sources=(None, loki))
-    assert result.status is RunStatus.DONE and result.turns == 3
+                                   connectors={"k8s": None, "loki": loki, "prom": None})  # code: in-process MCP
+    assert result.status is RunStatus.DONE and result.turns == 5
     assert f"{CHARGE} line 79" in result.final_text and "samples/shop/app.py::place_order logs" in result.final_text
 
     # what was sent: model, adaptive thinking, effort, cached system prompt, tools, refusal fallbacks
@@ -94,19 +115,22 @@ async def test_the_agent_finds_the_v2_error_and_the_function_that_logs_it(v2, in
     assert first["model"] == "claude-opus-5-5" and first["thinking"] == {"type": "adaptive"}
     assert first["output_config"] == {"effort": "high"}
     assert first["system"][0]["cache_control"] == {"type": "ephemeral"}
-    assert [t["name"] for t in first["tools"]] == ["search_logs", "find_log_source"]
+    assert [t["name"] for t in first["tools"]] == [
+        "search_logs", "find_log_source", "query_metric", "service_health", "k8s_events", "rollout_history",
+        "code_search", "get_symbol", "graph_neighbors", "changes_between", "get_diff", "blame"]
     assert first["fallbacks"] == "default"
 
     run = await db_session.get(Investigation, result.investigation_id)
     await db_session.refresh(run)
     assert run.status is RunStatus.DONE and run.finished_at is not None and run.stop_reason == "end_turn"
     roles = [m["role"] for m in run.transcript]
-    assert roles == ["user", "assistant", "user", "assistant", "user", "assistant"]  # the full transcript
+    assert roles == ["user", "assistant"] * 5 and set(roles[2::2]) == {"user"}  # the full transcript
     assert run.transcript[2]["content"][0]["type"] == "tool_result"
-    assert run.usage["input_tokens"] == 3000 and run.report["text"] == result.final_text
+    assert run.usage["input_tokens"] == 5000 and run.report["text"] == result.final_text
     evidence = await list_evidence(db_session, result.investigation_id)
-    assert [(e.id, e.tool) for e in evidence] == [("E1", "search_logs"), ("E2", "find_log_source")]
-    assert events[0] == "started" and events[-1] == "finished" and events.count("evidence") == 2
+    assert [(e.id, e.tool) for e in evidence] == [("E1", "search_logs"), ("E2", "find_log_source"),
+                                                  ("E3", "get_symbol"), ("E4", "changes_between"), ("E5", "blame")]
+    assert events[0] == "started" and events[-1] == "finished" and events.count("evidence") == 5
 
 
 async def test_api_errors_fail_the_run_without_crashing(v2, indexed_shop, neo4j_driver, db_session):
@@ -121,7 +145,7 @@ async def test_api_errors_fail_the_run_without_crashing(v2, indexed_shop, neo4j_
                             http_client=DefaultAsyncHttpxClient(transport=httpx2.MockTransport(handler)))
     incident, factory = v2
     result = await investigate(incident.id, session_factory=factory, driver=neo4j_driver,
-                               settings=indexed_shop.settings, client=client, sources=(None, None))
+                               settings=indexed_shop.settings, client=client, connectors=NONE)
     assert result.status is RunStatus.FAILED and result.stop_reason == "api_error:AuthenticationError"
     run = await db_session.get(Investigation, result.investigation_id)
     await db_session.refresh(run)
@@ -168,7 +192,7 @@ async def test_no_credentials_is_a_clear_failure(v2, indexed_shop, neo4j_driver,
         monkeypatch.setenv("ANTHROPIC_CONFIG_DIR", str(tmp_path / "cfg"))
     incident, factory = v2
     result = await investigate(incident.id, session_factory=factory, driver=neo4j_driver,
-                               settings=indexed_shop.settings, sources=(None, None))  # client from settings
+                               settings=indexed_shop.settings, connectors=NONE)  # client from settings
     assert (result.status, result.stop_reason) == (RunStatus.FAILED, "not_configured")
     run = await db_session.get(Investigation, result.investigation_id)
     await db_session.refresh(run)

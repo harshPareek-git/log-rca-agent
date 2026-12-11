@@ -53,6 +53,7 @@ class Settings(DatabaseSettings):
     mcp_token: SecretStr | None = None
     mcp_host: str = "127.0.0.1"
     mcp_port: int = 8090
+    mcp_url: str | None = None  # the agent's code tools use this MCP server; unset: an in-process one
     # Loki (logs). Defaults: deploy/docker-compose.yml's observability profile.
     loki_url: str = "http://127.0.0.1:3100"
     loki_timeout_s: float = Field(default=10.0, gt=0, le=120)
