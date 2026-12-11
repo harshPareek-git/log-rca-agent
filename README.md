@@ -112,6 +112,7 @@ src/rca/
 migrations/            Alembic: env.py (async, reads DATABASE_URL) and versions/
 alembic.ini            Alembic logging only; the rest is [tool.alembic] in pyproject.toml
 samples/shop/           sample service for the agent to investigate (tags shop-v1 good, shop-v2 broken)
+docs/adr/              architecture decisions (0001: code-review-graph as the parser, behind an adapter)
 deploy/
 └── docker-compose.yml local Postgres (pgvector) + Redis, with volumes and healthchecks
 scripts/
