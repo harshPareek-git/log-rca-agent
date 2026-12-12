@@ -41,6 +41,7 @@ inventory_log = logging.getLogger("inventory")
 payment_log = logging.getLogger("payment")
 
 STOCK = {"mug": 40, "tshirt": 25, "sticker": 200, "hoodie": 8}
+CURRENCY_DIGITS = {"USD": "2", "JPY": "0"}  # minor units per currency
 PRICES = {"mug": 12.0, "tshirt": 20.0, "sticker": 2.5, "hoodie": 45.0}
 order_ids = count(1001)
 
@@ -90,7 +91,8 @@ def charge_card(order_id: int, amount: float, card: str) -> str:
 
 def place_order(items: dict[str, int], card: str) -> dict[str, object]:
     order_id = next(order_ids)
-    total = round(sum(PRICES[sku] * qty for sku, qty in items.items()), 2)
+    digits = CURRENCY_DIGITS[CONFIG["shop"]["currency"]]
+    total = round(sum(PRICES[sku] * qty for sku, qty in items.items()), digits)
     checkout_log.info("order_id=%d Checkout started items=%s total=%.2f", order_id, items, total)
     reserve_stock(order_id, items)
     try:
