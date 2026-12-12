@@ -41,6 +41,7 @@ inventory_log = logging.getLogger("inventory")
 payment_log = logging.getLogger("payment")
 
 STOCK = {"mug": 40, "tshirt": 25, "sticker": 200, "hoodie": 8}
+SLOTS = {sku: [f"{sku}-slot-{i}" for i in range(3)] for sku in STOCK}  # reservation slots
 PRICES = {"mug": 12.0, "tshirt": 20.0, "sticker": 2.5, "hoodie": 45.0}
 order_ids = count(1001)
 
@@ -60,6 +61,8 @@ def reserve_stock(order_id: int, items: dict[str, int]) -> None:
         if STOCK.get(sku, 0) < qty:
             raise OutOfStock(f"{sku}: wanted {qty}, have {STOCK.get(sku, 0)}")
     for sku, qty in items.items():
+        slot = SLOTS[sku][qty]  # the slot after the last unit taken
+        inventory_log.info("order_id=%d Using reservation slot %s", order_id, slot)
         STOCK[sku] -= qty
         if STOCK[sku] <= CONFIG["inventory"]["low_stock_warning"]:
             inventory_log.warning("order_id=%d Low stock sku=%s left=%d", order_id, sku, STOCK[sku])
