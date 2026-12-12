@@ -1153,6 +1153,29 @@ uv run python -m rca.auth new-token alice reviewer
 
 The incident page shows the review status, the verdicts and the history (read-only).
 
+## Publishing a report
+
+When a report becomes **published**, the worker sends it to the targets that are configured:
+
+- **GitHub issue**, one per incident, labelled `rca-report`. It contains the report as markdown,
+  the review verdicts, the evidence list, and a link back to the incident page. Publishing again
+  updates the same issue and adds a comment. That happens after a reopen, or when a newer
+  investigation of the incident is published. The issue is never duplicated: its number is kept in
+  `publications`, and if a run died before saving it, the issue is found again by a hidden
+  marker.
+- **Slack** (optional): a short message with the root cause and links, on each publish.
+
+```bash
+PUBLISH_GITHUB_REPO=owner/incidents
+PUBLISH_GITHUB_TOKEN=...      # fine-grained token, Issues: read and write; separate from the read-only GITHUB_TOKEN
+SLACK_WEBHOOK_URL=...         # an incoming-webhook URL
+PUBLIC_BASE_URL=https://rca.example.com   # for the links back to the UI
+```
+
+A failed send is shown in `GET /investigations/{id}/review` (`publications[].last_error`).
+`POST /investigations/{id}/review/publish` (reviewer) tries again. The report is model-written
+text, so the markdown escapes HTML, `|` and newlines in tables, and disarms `@mentions`.
+
 ## Git history
 
 When a release is indexed, its **previous release** is the nearest ancestor commit that is

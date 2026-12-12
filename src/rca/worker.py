@@ -20,6 +20,7 @@ from rca.graph.indexer import GraphIndexer
 from rca.graph.runtime import mirror_job
 from rca.jobs import BUILD_CONTEXT, INVESTIGATE, QUEUE_NAME, build_context_pack, investigate_incident
 from rca.logging_setup import configure_logging
+from rca.publish import PUBLISH, publish_report
 from rca.repos.sync import SYNC_REPO, sync_repo
 
 settings = get_settings()
@@ -61,6 +62,7 @@ class WorkerSettings:
         ),
         func(build_context_pack, name=BUILD_CONTEXT, timeout=120, max_tries=1, keep_result=0),
         func(sync_repo, name=SYNC_REPO, timeout=1800, max_tries=1, keep_result=0),  # big clones are slow
+        func(publish_report, name=PUBLISH, timeout=120, max_tries=1, keep_result=0),
     ]
     # Services, deployments and incidents: make the graph match Postgres every 5 minutes.
     cron_jobs = [cron(mirror_job, name="mirror_runtime", minute=set(range(0, 60, 5)), run_at_startup=True,

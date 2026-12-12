@@ -215,11 +215,26 @@ class ReviewEventOut(BaseModel):
     at: datetime
 
 
+class PublicationOut(BaseModel):
+    """Where the incident's report was published (rca.publish)."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    target: str  # github | slack
+    investigation_id: uuid.UUID | None  # the run whose report was published last
+    external_id: str | None  # the GitHub issue number
+    url: str | None
+    publish_count: int
+    last_published_at: datetime | None
+    last_error: str | None
+
+
 class ReviewOut(BaseModel):
     investigation_id: uuid.UUID
     status: ReviewStatus
     hypotheses: list[HypothesisOut]
     history: list[ReviewEventOut]  # oldest first
+    publications: list[PublicationOut] = []  # the incident's, whichever run was published
 
 
 # --- Repos -------------------------------------------------------------------------------------

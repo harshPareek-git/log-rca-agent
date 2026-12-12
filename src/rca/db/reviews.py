@@ -11,8 +11,16 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from rca.core.models import HypothesisOut, ReviewEventOut, ReviewOut, ReviewStatus, RunStatus, Verdict
-from rca.db.models import HypothesisReview, Investigation, ReviewEvent
+from rca.core.models import (
+    HypothesisOut,
+    PublicationOut,
+    ReviewEventOut,
+    ReviewOut,
+    ReviewStatus,
+    RunStatus,
+    Verdict,
+)
+from rca.db.models import HypothesisReview, Investigation, Publication, ReviewEvent
 from rca.review import ReviewError, check_transition, hypotheses
 
 REVIEWABLE = (RunStatus.DONE, RunStatus.INCOMPLETE)
@@ -61,17 +69,19 @@ async def set_verdict(session: AsyncSession, investigation_id: uuid.UUID, key: s
 
 
 async def change_status(session: AsyncSession, investigation_id: uuid.UUID, to: ReviewStatus, actor: str, *,
-                        note: str | None = None, expected: ReviewStatus | None = None) -> None:
+                        note: str | None = None, expected: ReviewStatus | None = None) -> ReviewEvent:
     run = await _locked(session, investigation_id)
     if expected is not None and run.review_status is not expected:
         raise ReviewError(f"the report is {run.review_status.value} now, not {expected.value}")
     keys = [k for k, _ in hypotheses(report_of(run))]
     check_transition(run.review_status, to, judged=set(await _verdicts(session, investigation_id)), keys=keys,
                      note=note)
-    session.add(ReviewEvent(investigation_id=investigation_id, actor=actor, action="status",
-                            from_value=run.review_status.value, to_value=to.value, note=note))
+    event = ReviewEvent(investigation_id=investigation_id, actor=actor, action="status",
+                        from_value=run.review_status.value, to_value=to.value, note=note)
+    session.add(event)
     run.review_status = to
     await session.flush()
+    return event
 
 
 async def review_of(session: AsyncSession, run: Investigation) -> ReviewOut:
@@ -83,8 +93,11 @@ async def review_of(session: AsyncSession, run: Investigation) -> ReviewOut:
                                    reviewer=v.reviewer if v else None, reviewed_at=v.reviewed_at if v else None))
     events = await session.scalars(select(ReviewEvent).where(ReviewEvent.investigation_id == run.id)
                                    .order_by(ReviewEvent.id))
-    return ReviewOut(investigation_id=run.id, status=run.review_status, hypotheses=items,
-                     history=[ReviewEventOut.model_validate(e) for e in events])
+    history = [ReviewEventOut.model_validate(e) for e in events]
+    pubs = await session.scalars(select(Publication).where(Publication.incident_id == run.incident_id)
+                                 .order_by(Publication.target))
+    return ReviewOut(investigation_id=run.id, status=run.review_status, hypotheses=items, history=history,
+                     publications=[PublicationOut.model_validate(p) for p in pubs])
 
 
 async def feedback(session: AsyncSession, *, only_published: bool = False) -> list[dict[str, Any]]:

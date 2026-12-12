@@ -96,6 +96,13 @@ class Settings(DatabaseSettings):
     alert_merge_minutes: int = Field(default=30, ge=0, le=1440)
     # POST /webhooks/github: the webhook's secret (HMAC-SHA256 of the body). Unset: the endpoint refuses all.
     github_webhook_secret: SecretStr | None = None
+    # Publishing reviewed reports (rca.publish). GitHub: issues go to publish_github_repo ("owner/name")
+    # with a token that may write issues (Issues: read and write), separate from the read-only github_token.
+    # Slack: an incoming-webhook URL. Unset: that target is skipped. public_base_url: links back to the UI.
+    publish_github_repo: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$")
+    publish_github_token: SecretStr | None = None
+    slack_webhook_url: SecretStr | None = None
+    public_base_url: str = "http://localhost:8000"
     # API callers (rca.auth): a JSON list of {"name", "role", "token_sha256"}; make entries with
     # `uv run python -m rca.auth new-token NAME ROLE`. Empty: nobody can review.
     api_users: list[ApiUser] = Field(default_factory=list)

@@ -285,3 +285,22 @@ class IncidentAlert(Base):
 
     def __repr__(self) -> str:
         return f"<IncidentAlert {self.alertname} {self.service} {self.status}>"
+
+
+class Publication(Base):
+    """Where an incident's report was published: one GitHub issue (updated on re-publish), Slack."""
+
+    __tablename__ = "publications"
+    __table_args__ = (UniqueConstraint("incident_id", "target", name="uq_publications_incident_id_target"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        primary_key=True, default=uuid.uuid4, server_default=func.gen_random_uuid()
+    )
+    incident_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("incidents.id", ondelete="CASCADE"), index=True)
+    target: Mapped[str] = mapped_column(String(20))  # github | slack
+    investigation_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("investigations.id", ondelete="SET NULL"))
+    external_id: Mapped[str | None] = mapped_column(String(100))  # the issue number
+    url: Mapped[str | None] = mapped_column(String(500))
+    publish_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    last_published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error: Mapped[str | None] = mapped_column(Text)
