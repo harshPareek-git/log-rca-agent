@@ -130,6 +130,7 @@ services:
               "--storage.tsdb.retention.time=7d"]
     volumes:
       - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/rules.yml:/etc/prometheus/rules.yml:ro
       - promdata:/prometheus
     ports:
       - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
@@ -138,6 +139,19 @@ services:
       interval: 5s
       timeout: 3s
       retries: 30
+    restart: unless-stopped
+
+  alertmanager:
+    # Routes Prometheus alerts (deploy/prometheus/rules.yml) to the RCA API's webhook on the host.
+    image: prom/alertmanager:v0.28.1
+    profiles: [observability]
+    command: ["--config.file=/etc/alertmanager/alertmanager.yml", "--storage.path=/alertmanager"]
+    volumes:
+      - ./alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"  # the API on the host (needed on Linux)
+    ports:
+      - "127.0.0.1:${ALERTMANAGER_PORT:-9093}:9093"
     restart: unless-stopped
 
   grafana:

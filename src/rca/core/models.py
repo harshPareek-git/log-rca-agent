@@ -378,3 +378,39 @@ class SimilarIncident(BaseModel):
 
 class SimilarIncidents(BaseModel):
     items: list[SimilarIncident]
+
+
+class AlertmanagerAlert(BaseModel):
+    """One alert of an Alertmanager webhook notification (payload version 4)."""
+
+    status: str  # firing | resolved
+    labels: dict[str, str] = Field(default_factory=dict)
+    annotations: dict[str, str] = Field(default_factory=dict)
+    startsAt: AwareDatetime  # noqa: N815  (Alertmanager's field names)
+    endsAt: datetime | None = None  # noqa: N815
+    generatorURL: str | None = None  # noqa: N815
+    fingerprint: str = Field(min_length=1, max_length=64)
+
+
+class AlertmanagerPayload(BaseModel):
+    version: str = "4"
+    groupKey: str = ""  # noqa: N815
+    status: str = "firing"
+    receiver: str = ""
+    commonLabels: dict[str, str] = Field(default_factory=dict)  # noqa: N815
+    externalURL: str = ""  # noqa: N815
+    alerts: list[AlertmanagerAlert] = Field(max_length=500)
+
+
+class AlertOutcome(BaseModel):
+    alertname: str
+    fingerprint: str
+    action: str  # created | merged | repeat | resolved | ignored
+    incident_id: uuid.UUID | None = None
+    investigation_enqueued: bool = False
+    reason: str | None = None
+
+
+class AlertmanagerResult(BaseModel):
+    received: int
+    outcomes: list[AlertOutcome]

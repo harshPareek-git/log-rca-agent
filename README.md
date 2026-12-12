@@ -1067,6 +1067,28 @@ A client gets the recorded events first, then the live ones. A reconnect sends `
 `?follow=true` to keep it open for later runs. A keep-alive comment is sent every 15 seconds.
 If publishing fails, the error is logged and the investigation carries on.
 
+## Alerts (Alertmanager webhook)
+
+`POST /webhooks/alertmanager` receives Alertmanager notifications (payload version 4). Every
+firing alert needs a `service` label, which becomes the incident's service:
+
+| What arrives | Result |
+|---|---|
+| a new alert (fingerprint + `startsAt` not seen before) | `created`: a new incident starting at `startsAt`, with its investigation queued at once |
+| a new alert for a service with an open incident that started within `ALERT_MERGE_MINUTES` (30) | `merged` into that incident, no second investigation |
+| the same alert again (group_interval, repeat_interval, retries) | `repeat`: the stored alert's notification count goes up, nothing else |
+| that alert resolved | `resolved`: the end time is recorded on the alert |
+| the alert firing again later (new `startsAt`) | a new outage, so a new incident if the old one is out of the merge window |
+
+Alerts are stored in `incident_alerts`. A per-service advisory lock serialises concurrent
+deliveries, so two of them can't both create an incident. Set `ALERTMANAGER_TOKEN` to require
+`Authorization: Bearer <token>`; Alertmanager sends it through `http_config.authorization`.
+
+The compose observability profile runs Prometheus with `deploy/prometheus/rules.yml`.
+`ServiceErrorRateHigh` fires when more than 5% of a service's requests have returned 5xx for one
+minute. Alertmanager (`deploy/alertmanager/alertmanager.yml`, port 9093) posts to
+`http://host.docker.internal:8000/webhooks/alertmanager`, so run the API on port 8000.
+
 ## Git history
 
 When a release is indexed, its **previous release** is the nearest ancestor commit that is

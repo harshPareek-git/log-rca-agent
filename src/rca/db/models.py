@@ -218,3 +218,31 @@ class Evidence(Base):
 
     def __repr__(self) -> str:
         return f"<Evidence E{self.seq} {self.tool}>"
+
+
+class IncidentAlert(Base):
+    """One Alertmanager alert (a fingerprint firing from one startsAt) attached to the incident it
+    opened or was merged into. Repeat notifications of it only bump `notifications`."""
+
+    __tablename__ = "incident_alerts"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        primary_key=True, default=uuid.uuid4, server_default=func.gen_random_uuid()
+    )
+    incident_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("incidents.id", ondelete="CASCADE"), index=True)
+    alert_key: Mapped[str] = mapped_column(String(64), unique=True)  # sha256 of fingerprint + startsAt
+    fingerprint: Mapped[str] = mapped_column(String(64), index=True)
+    alertname: Mapped[str] = mapped_column(String(200))
+    service: Mapped[str] = mapped_column(String(100))
+    labels: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    annotations: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    status: Mapped[str] = mapped_column(String(20))  # firing | resolved
+    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    generator_url: Mapped[str | None] = mapped_column(String(1000))
+    notifications: Mapped[int] = mapped_column(Integer, default=1)
+    first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    def __repr__(self) -> str:
+        return f"<IncidentAlert {self.alertname} {self.service} {self.status}>"

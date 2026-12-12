@@ -87,6 +87,11 @@ class Settings(DatabaseSettings):
     agent_max_tool_calls: int = Field(default=60, ge=1, le=500)
     agent_max_total_tokens: int = Field(default=3_000_000, ge=10_000)  # input (cached too) + output
     agent_max_cost_usd: float = Field(default=5.0, gt=0, le=500)
+    # POST /webhooks/alertmanager: Bearer token Alertmanager sends (http_config.authorization);
+    # unset: the endpoint is open (fine on localhost only). Firing alerts for one service that start
+    # within alert_merge_minutes of an open incident's start join that incident.
+    alertmanager_token: SecretStr | None = None
+    alert_merge_minutes: int = Field(default=30, ge=0, le=1440)
     # Extra redaction rules (regexes) on top of rca.agent.redaction's built-in ones, as a JSON list:
     # REDACT_PATTERNS='["cust-[0-9]{6}"]'. Every match becomes [REDACTED:custom].
     redact_patterns: list[str] = Field(default_factory=list)

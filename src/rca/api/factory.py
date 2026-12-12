@@ -16,6 +16,7 @@ from rca.api.middleware import request_context
 from rca.api.repos import router as repos_router
 from rca.api.routes import router
 from rca.api.runtime import router as runtime_router
+from rca.api.webhooks import router as webhooks_router
 from rca.config import Settings, get_settings
 from rca.db.session import make_engine, make_session_factory
 from rca.graph.driver import make_driver
@@ -60,6 +61,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(investigations_router)
     app.include_router(repos_router)
     app.include_router(graph_router)
+    app.include_router(webhooks_router)
     app.add_exception_handler(DriverError, _graph_unavailable)
     app.add_exception_handler(Neo4jError, _graph_unavailable)
     return app

@@ -1,0 +1,16 @@
+# Alert rules. Alertmanager (deploy/alertmanager) sends them to the RCA API's webhook, which opens
+# an incident per outage. Every alert needs a `service` label: the incident's service.
+groups:
+  - name: services
+    rules:
+      - alert: ServiceErrorRateHigh
+        # share of requests answered 5xx over the last minute, per service
+        expr: |
+          100 * sum by (service) (rate(http_requests_total{status=~"5.."}[1m]))
+            / sum by (service) (rate(http_requests_total[1m])) > 5
+        for: 1m
+        labels:
+          severity: page
+        annotations:
+          summary: '{{ $labels.service }}: {{ $value | printf "%.0f" }}% of requests fail (5xx)'
+          description: More than 5% of {{ $labels.service }}'s requests have returned 5xx for a minute.

@@ -1,0 +1,20 @@
+# Alertmanager -> the RCA API's webhook (POST /webhooks/alertmanager), which opens or merges
+# incidents. The API runs on the host (`uv run fastapi run src/rca/api/app.py`, port 8000).
+# Alertmanager re-sends a firing group every group_interval / repeat_interval; the webhook merges
+# those repeats into the incident it already opened.
+route:
+  receiver: rca
+  group_by: [alertname, service]
+  group_wait: 10s
+  group_interval: 1m
+  repeat_interval: 5m  # short, so local runs show repeats being merged
+receivers:
+  - name: rca
+    webhook_configs:
+      - url: http://host.docker.internal:8000/webhooks/alertmanager
+        send_resolved: true
+        max_alerts: 50
+        # With ALERTMANAGER_TOKEN set on the API, send it:
+        # http_config:
+        #   authorization:
+        #     credentials_file: /etc/alertmanager/rca-token
