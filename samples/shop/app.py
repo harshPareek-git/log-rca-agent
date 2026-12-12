@@ -43,6 +43,7 @@ payment_log = logging.getLogger("payment")
 STOCK = {"mug": 40, "tshirt": 25, "sticker": 200, "hoodie": 8}
 PRICES = {"mug": 12.0, "tshirt": 20.0, "sticker": 2.5, "hoodie": 45.0}
 order_ids = count(1001)
+RECENT_ORDERS: list[bytes] = []  # for the receipts page
 
 
 class PaymentDeclined(Exception):
@@ -92,6 +93,7 @@ def place_order(items: dict[str, int], card: str) -> dict[str, object]:
     order_id = next(order_ids)
     total = round(sum(PRICES[sku] * qty for sku, qty in items.items()), 2)
     checkout_log.info("order_id=%d Checkout started items=%s total=%.2f", order_id, items, total)
+    RECENT_ORDERS.append(bytes(3_000_000))  # receipt render buffer, kept for the receipts page
     reserve_stock(order_id, items)
     try:
         receipt = charge_card(order_id, total, card)
