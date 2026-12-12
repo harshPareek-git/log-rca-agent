@@ -61,7 +61,11 @@ def test_the_worker_probe_reads_the_key_the_worker_writes(monkeypatch):
     from arq.worker import Worker
 
     from rca import worker_alive
+    from rca.config import get_settings
     from rca.jobs import QUEUE_NAME
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "not-used")  # rca.worker reads the settings when imported (CI has none)
+    get_settings.cache_clear()
     from rca.worker import WorkerSettings
 
     assert worker_alive.QUEUE_NAME == QUEUE_NAME == WorkerSettings.queue_name
