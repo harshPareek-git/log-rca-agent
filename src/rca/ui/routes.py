@@ -8,22 +8,25 @@ from the same queries the JSON API uses.
 
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
 import structlog
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from redis.exceptions import RedisError
 
 from rca.agent.evidence import get_evidence, list_evidence
 from rca.api.deps import DbSession, OptionalJobQueue
-from rca.core.models import IncidentStatus
+from rca.api.reviews import HypothesisKey, queue_publish
+from rca.auth import Role, User
+from rca.core.models import IncidentStatus, ReviewStatus, Verdict
 from rca.db import incidents as incident_queries
 from rca.db import investigations as runs
 from rca.db import reviews
 from rca.db.alerts import alerts_of
 from rca.jobs import INVESTIGATE, investigation_job_id
+from rca.review import ReviewError
 
 HERE = Path(__file__).parent
 STATIC_DIR = HERE / "static"
@@ -61,6 +64,17 @@ async def incidents_page(request: Request, session: DbSession, status: IncidentS
 async def incident_rows(request: Request, session: DbSession, status: IncidentStatus | None = None,
                         offset: int = Query(0, ge=0)) -> HTMLResponse:
     return templates.TemplateResponse(request, "_incident_rows.html", await _rows(session, status, offset))
+
+
+def _reviewer(request: Request) -> User:
+    """A UI change: from a reviewer, and from this site's page (htmx sends HX-Request; a form on
+    another site can't add that header)."""
+    user: User | None = getattr(request.state, "user", None)
+    if not request.headers.get("HX-Request"):
+        raise HTTPException(403, "changes are made from the page")
+    if user is None or not user.can(Role.REVIEWER):
+        raise HTTPException(403, "needs the reviewer role")
+    return user
 
 
 async def _run_context(session: DbSession, incident_id: uuid.UUID) -> dict[str, Any]:
@@ -111,6 +125,50 @@ async def investigate(request: Request, incident_id: uuid.UUID, session: DbSessi
             message = "job queue unavailable: try again"
     await session.refresh(incident)
     return templates.TemplateResponse(request, "_investigate.html", {"incident": incident, "message": message})
+
+
+async def _panel(request: Request, session: DbSession, investigation_id: uuid.UUID, error: str | None
+                 ) -> HTMLResponse:
+    run = await runs.get_investigation(session, investigation_id)
+    if run is None:
+        raise HTTPException(404, "investigation not found")
+    context = await _run_context(session, run.incident_id)
+    context["review_error"] = error
+    return templates.TemplateResponse(request, "_run.html", context)
+
+
+@router.post("/investigations/{investigation_id}/review/{key}", response_class=HTMLResponse)
+async def set_verdict(request: Request, investigation_id: uuid.UUID, key: HypothesisKey, session: DbSession,
+                      verdict: Annotated[Verdict, Form()], note: Annotated[str, Form(min_length=1, max_length=2000)]
+                      ) -> HTMLResponse:
+    """The run panel's verdict form; answers with the panel, re-rendered."""
+    user = _reviewer(request)
+    error = None
+    try:
+        await reviews.set_verdict(session, investigation_id, key, verdict, note, user.name)
+        await session.commit()
+    except ReviewError as e:
+        await session.rollback()
+        error = str(e)
+    return await _panel(request, session, investigation_id, error)
+
+
+@router.post("/investigations/{investigation_id}/review-status", response_class=HTMLResponse)
+async def change_status(request: Request, investigation_id: uuid.UUID, session: DbSession, queue: OptionalJobQueue,
+                        to: Annotated[ReviewStatus, Form()],
+                        note: Annotated[str | None, Form(max_length=2000)] = None) -> HTMLResponse:
+    """The run panel's status buttons (publishing queues the GitHub issue / Slack message)."""
+    user = _reviewer(request)
+    error = None
+    try:
+        event = await reviews.change_status(session, investigation_id, to, user.name, note=note or None)
+        await session.commit()
+        if to is ReviewStatus.PUBLISHED and not await queue_publish(queue, investigation_id, event.id, user.name):
+            error = "published, but the job queue is unavailable: use Publish again"
+    except ReviewError as e:
+        await session.rollback()
+        error = str(e)
+    return await _panel(request, session, investigation_id, error)
 
 
 @router.get("/investigations/{investigation_id}/evidence/{evidence_id}", response_class=HTMLResponse)

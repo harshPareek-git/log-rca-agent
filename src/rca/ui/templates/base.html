@@ -10,7 +10,10 @@
 <body>
   <header class="top">
     <a href="/ui/incidents" class="brand">Log RCA Agent</a>
-    <nav><a href="/ui/incidents">Incidents</a> <a href="/docs">API</a></nav>
+    <nav><a href="/ui/incidents">Incidents</a> <a href="/docs">API</a>
+      {% set user = request.state.user if request.state.user is defined else none %}
+      {% if user %}<span class="user">{{ user.name }} <span class="badge">{{ user.role.value }}</span></span> <a href="/auth/logout">Sign out</a>
+      {% elif request.app.state.settings.oidc_issuer %}<a href="/auth/login?next={{ request.url.path | urlencode }}">Sign in</a>{% endif %}</nav>
   </header>
   <main>{% block main %}{% endblock %}</main>
   {% block scripts %}{% endblock %}

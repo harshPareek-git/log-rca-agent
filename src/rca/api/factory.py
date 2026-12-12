@@ -5,20 +5,25 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 import structlog
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from neo4j.exceptions import DriverError, Neo4jError
+from starlette.middleware.sessions import SessionMiddleware
 
+from rca.api.auth import LoginRequired, api_gate, ui_gate
 from rca.api.graph import router as graph_router
 from rca.api.incidents import router as incidents_router
 from rca.api.investigations import router as investigations_router
 from rca.api.middleware import request_context
+from rca.api.oidc import login_redirect
+from rca.api.oidc import router as oidc_router
 from rca.api.repos import router as repos_router
 from rca.api.reviews import router as reviews_router
 from rca.api.routes import router
 from rca.api.runtime import router as runtime_router
 from rca.api.webhooks import router as webhooks_router
+from rca.auth import Role
 from rca.config import Settings, get_settings
 from rca.db.session import make_engine, make_session_factory
 from rca.graph.driver import make_driver
@@ -68,15 +73,24 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(title="Log RCA Agent", lifespan=lifespan)
     app.state.settings = settings
     app.middleware("http")(request_context)
-    app.include_router(router)
-    app.include_router(runtime_router)  # before incidents: /incidents/similar beats /incidents/{id}
-    app.include_router(incidents_router)
-    app.include_router(investigations_router)
-    app.include_router(reviews_router)
-    app.include_router(repos_router)
-    app.include_router(graph_router)
+    if settings.session_secret:  # the signed-in user's cookie (rca.api.oidc)
+        app.add_middleware(SessionMiddleware, secret_key=settings.session_secret.get_secret_value(),
+                           session_cookie="rca_session", max_age=settings.session_max_age_s, same_site="lax",
+                           https_only=settings.public_base_url.startswith("https://"))
+    # With AUTH_REQUIRED: reading needs a viewer; changing needs a reviewer, or an admin for repos and the
+    # runtime records (services, deployments). Webhooks check their own secrets; /health and /metrics stay open.
+    reviewer_writes, admin_writes = [api_gate(Role.REVIEWER)], [api_gate(Role.ADMIN)]
+    app.include_router(router, dependencies=reviewer_writes)
+    app.include_router(runtime_router, dependencies=admin_writes)  # before incidents: /incidents/similar wins
+    app.include_router(incidents_router, dependencies=reviewer_writes)
+    app.include_router(investigations_router, dependencies=reviewer_writes)
+    app.include_router(reviews_router, dependencies=reviewer_writes)
+    app.include_router(repos_router, dependencies=admin_writes)
+    app.include_router(graph_router, dependencies=admin_writes)
     app.include_router(webhooks_router)
-    app.include_router(ui_router)
+    app.include_router(oidc_router)
+    app.include_router(ui_router, dependencies=[Depends(ui_gate)])
+    app.add_exception_handler(LoginRequired, login_redirect)
     app.mount("/ui/static", StaticFiles(directory=STATIC_DIR), name="ui-static")
     app.add_api_route("/metrics", _metrics, include_in_schema=False)
     app.add_exception_handler(DriverError, _graph_unavailable)

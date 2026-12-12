@@ -1151,7 +1151,46 @@ uv run python -m rca.auth new-token alice reviewer
 # API_USERS='[{"name": "alice", "role": "reviewer", "token_sha256": "..."}]'
 ```
 
-The incident page shows the review status, the verdicts and the history (read-only).
+The incident page shows the review status, the verdicts and the history. Reviewers signed in to the UI
+also get the verdict forms and the status buttons there.
+
+## Sign-in and roles
+
+Two ways in, both giving a user one of three roles:
+
+- **Bearer tokens** (`API_USERS`, above) for scripts and CI.
+- **OIDC single sign-on** for people using the UI: any OpenID Connect provider (Okta, Google, Keycloak,
+  Dex, ...). The role comes from the ID token's groups claim.
+
+| Role | May |
+|---|---|
+| viewer | read everything: incidents, reports, the code graph |
+| reviewer | + start investigations, record verdicts, change review status, publish |
+| admin | + repos, reindexing, runtime settings |
+
+Webhooks (`/webhooks/*`) are not behind the sign-in; they check their own signature or secret. `/health`
+and `/metrics` stay open for probes and Prometheus.
+
+```bash
+AUTH_REQUIRED=true                     # nothing is readable without a user (default: reads are open)
+OIDC_ISSUER=https://sso.example.com    # discovery: $OIDC_ISSUER/.well-known/openid-configuration
+OIDC_CLIENT_ID=rca
+OIDC_CLIENT_SECRET=...                 # from the environment or a secret store, never a file in git
+OIDC_GROUPS_CLAIM=groups
+OIDC_REVIEWER_GROUPS='["sre"]'
+OIDC_ADMIN_GROUPS='["platform"]'       # anyone else who signs in is a viewer
+SESSION_SECRET=$(openssl rand -hex 32) # signs the session cookie
+PUBLIC_BASE_URL=https://rca.example.com
+```
+
+Register `$PUBLIC_BASE_URL/auth/callback` as the redirect URI. The flow is authorization code with PKCE;
+the session is a signed cookie (`rca_session`, HttpOnly, SameSite=Lax, `SESSION_MAX_AGE_S`, 8 h by
+default). `/auth/login?next=/ui/...` returns to the page after sign-in (only paths on this site);
+`/auth/logout` clears the session and `/auth/me` shows who you are. With `AUTH_REQUIRED` unset, reads stay
+open and writes still need a reviewer or admin.
+
+To try it locally, run [Dex](https://dexidp.io) with its `mockCallback` connector (it signs everyone in as
+a test user in the group `authors`) and set `OIDC_REVIEWER_GROUPS='["authors"]'`.
 
 ## Publishing a report
 

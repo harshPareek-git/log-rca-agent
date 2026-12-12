@@ -24,15 +24,31 @@
   {% if report.ruled_out %}<h3>Ruled out</h3><ul>{% for r in report.ruled_out %}<li><b>{{ r.hypothesis }}</b>: {{ r.reason }} {{ cite(r.evidence) }}</li>{% endfor %}</ul>{% endif %}
   {% if report.remediation %}<h3>Remediation</h3><ul>{% for r in report.remediation %}<li>{{ r.action }} <span class="badge">{{ r.when }}</span></li>{% endfor %}</ul>{% endif %}
 </div>
+{% set user = request.state.user if request.state.user is defined else none %}
+{% set can_review = user is not none and user.can("reviewer") %}
 <div class="review">
   <h3>Review <span class="badge review-{{ review.status.value }}">{{ review.status.value }}</span></h3>
-  <p class="small muted">Reviewers set verdicts and status through the API (PUT …/review/hypotheses/{key}, POST …/review/status).</p>
+  {% if review_error %}<p class="error">{{ review_error }}</p>{% endif %}
+  {% if not can_review %}<p class="small muted">Reviewers sign in to set verdicts and move the report (or use the API).</p>{% endif %}
   <ul>{% for h in review.hypotheses %}
     <li><code>{{ h.key }}</code> {{ h.text }}
       {% if h.verdict %}<span class="badge verdict-{{ h.verdict.value }}">{{ h.verdict.value }}</span>
         <span class="small muted">{{ h.reviewer }}, {{ h.reviewed_at | t }}: {{ h.note }}</span>
-      {% else %}<span class="badge">no verdict</span>{% endif %}</li>
+      {% else %}<span class="badge">no verdict</span>{% endif %}
+      {% if can_review and review.status.value == "draft" %}
+      <form class="verdict" hx-post="/ui/investigations/{{ run.id }}/review/{{ h.key }}" hx-target="#run" hx-swap="innerHTML">
+        <select name="verdict"><option value="accepted">accept</option><option value="rejected">reject</option></select>
+        <input name="note" required maxlength="2000" placeholder="why (required)">
+        <button type="submit">Save</button>
+      </form>{% endif %}</li>
   {% endfor %}</ul>
+  {% if can_review %}
+  <form class="status" hx-post="/ui/investigations/{{ run.id }}/review-status" hx-target="#run" hx-swap="innerHTML">
+    {% if review.status.value == "draft" %}<button name="to" value="reviewed">Mark reviewed</button>{% endif %}
+    {% if review.status.value == "reviewed" %}<button name="to" value="published">Publish</button>{% endif %}
+    {% if review.status.value != "draft" %}<input name="note" maxlength="2000" placeholder="why reopen (required to reopen)">
+      <button name="to" value="draft">Reopen</button>{% endif %}
+  </form>{% endif %}
   {% if review.history %}<details><summary>History ({{ review.history | length }})</summary><ol class="small">
     {% for e in review.history %}<li>{{ e.at | t }} · {{ e.actor }} · {{ e.action }}{% if e.hypothesis %} <code>{{ e.hypothesis }}</code>{% endif %}:
       {{ e.from_value or "–" }} → {{ e.to_value }}{% if e.note %} <span class="muted">({{ e.note }})</span>{% endif %}</li>{% endfor %}

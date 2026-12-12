@@ -59,12 +59,12 @@ async def change_status(investigation_id: uuid.UUID, body: StatusChangeIn, sessi
     except ReviewError as e:
         raise HTTPException(e.status, str(e)) from e
     await session.commit()
-    if body.to is ReviewStatus.PUBLISHED and not await _queue_publish(queue, investigation_id, event.id, user.name):
+    if body.to is ReviewStatus.PUBLISHED and not await queue_publish(queue, investigation_id, event.id, user.name):
         logger.warning("publish not queued: no job queue; POST .../review/publish to retry")
     return await _review(session, investigation_id)
 
 
-async def _queue_publish(queue: OptionalJobQueue, investigation_id: uuid.UUID, key: object, by: str) -> bool:
+async def queue_publish(queue: OptionalJobQueue, investigation_id: uuid.UUID, key: object, by: str) -> bool:
     if queue is None:
         return False
     try:
@@ -83,6 +83,6 @@ async def publish_again(investigation_id: uuid.UUID, session: DbSession, user: R
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"investigation {investigation_id} not found")
     if run.review_status is not ReviewStatus.PUBLISHED:
         raise HTTPException(status.HTTP_409_CONFLICT, f"the report is {run.review_status.value}, not published")
-    if not await _queue_publish(queue, investigation_id, uuid.uuid4().hex[:12], user.name):
+    if not await queue_publish(queue, investigation_id, uuid.uuid4().hex[:12], user.name):
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "job queue unavailable")
     return {"status": "queued"}

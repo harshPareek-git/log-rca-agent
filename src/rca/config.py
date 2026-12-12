@@ -8,7 +8,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, SecretStr, ValidationError, field_validator
+from pydantic import Field, SecretStr, ValidationError, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from rca.auth import ApiUser
@@ -110,9 +110,30 @@ class Settings(DatabaseSettings):
     # API callers (rca.auth): a JSON list of {"name", "role", "token_sha256"}; make entries with
     # `uv run python -m rca.auth new-token NAME ROLE`. Empty: nobody can review.
     api_users: list[ApiUser] = Field(default_factory=list)
+    # Sign-in (rca.api.oidc). auth_required: every page and API call needs a user (viewer to read,
+    # reviewer to change, admin for repos and runtime records); off: only reviewing needs one.
+    # OIDC: the IdP's issuer URL and this app's client; roles come from the groups claim.
+    auth_required: bool = False
+    oidc_issuer: str | None = None
+    oidc_client_id: str | None = None
+    oidc_client_secret: SecretStr | None = None
+    oidc_scopes: str = "openid email profile groups"
+    oidc_groups_claim: str = "groups"
+    oidc_admin_groups: list[str] = Field(default_factory=list)
+    oidc_reviewer_groups: list[str] = Field(default_factory=list)
+    session_secret: SecretStr | None = None  # signs the session cookie; required with OIDC
+    session_max_age_s: int = Field(default=8 * 3600, ge=300, le=7 * 86400)
     # Extra redaction rules (regexes) on top of rca.agent.redaction's built-in ones, as a JSON list:
     # REDACT_PATTERNS='["cust-[0-9]{6}"]'. Every match becomes [REDACTED:custom].
     redact_patterns: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _auth_is_usable(self) -> "Settings":
+        if self.oidc_issuer and not (self.oidc_client_id and self.session_secret):
+            raise ValueError("OIDC_ISSUER needs OIDC_CLIENT_ID and SESSION_SECRET")
+        if self.auth_required and not (self.oidc_issuer or self.api_users):
+            raise ValueError("AUTH_REQUIRED needs a way to sign in: OIDC_ISSUER or API_USERS")
+        return self
 
     @field_validator("redact_patterns")
     @classmethod

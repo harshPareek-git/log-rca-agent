@@ -44,6 +44,18 @@ class User(BaseModel):
         return RANK[self.role] >= RANK[role]
 
 
+def role_from_groups(groups: object, admin_groups: list[str], reviewer_groups: list[str]) -> Role:
+    """An OIDC user's role from their groups claim; anyone who signs in is at least a viewer."""
+    if isinstance(groups, str):
+        groups = [groups]
+    found = {str(g) for g in groups} if isinstance(groups, list | tuple) else set()
+    if found & set(admin_groups):
+        return Role.ADMIN
+    if found & set(reviewer_groups):
+        return Role.REVIEWER
+    return Role.VIEWER
+
+
 def token_hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
