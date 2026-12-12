@@ -86,12 +86,17 @@ def charge_card(order_id: int, amount: float, card: str) -> str:
     return receipt
 
 
+def mask_card(card: str) -> str:
+    """4242-4242-4242-4242 -> ****-4242."""
+    return "****-" + card.split("-")[3]
+
+
 # --- checkout ----------------------------------------------------------------------------------
 
 def place_order(items: dict[str, int], card: str) -> dict[str, object]:
     order_id = next(order_ids)
     total = round(sum(PRICES[sku] * qty for sku, qty in items.items()), 2)
-    checkout_log.info("order_id=%d Checkout started items=%s total=%.2f", order_id, items, total)
+    checkout_log.info("order_id=%d Checkout started items=%s total=%.2f card=%s", order_id, items, total, mask_card(card))
     reserve_stock(order_id, items)
     try:
         receipt = charge_card(order_id, total, card)
