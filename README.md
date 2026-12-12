@@ -1045,6 +1045,28 @@ Refusals: with `AGENT_FALLBACKS`, a request a safety classifier declines is retr
 on a fallback model. If the run still ends with `stop_reason=refusal`, it is marked
 `incomplete`, and no report is requested.
 
+## Live progress (SSE)
+
+`GET /incidents/{id}/events` streams the investigation's steps as Server-Sent Events. The event
+types are `started`, `text` (the model's reasoning and hypotheses), `tool_call`, `evidence`
+(with its `E<n>` id), `report`, `budget_exceeded` and `finished` (with status and cost).
+
+```bash
+curl -N localhost:8000/incidents/$ID/events
+# id: 3
+# event: tool_call
+# data: {"seq": 3, "time": "...", "type": "tool_call", "tool": "search_logs", "input": {...}}
+```
+
+The worker publishes each event to Redis (`rca/events.py`). Each event gets a per-incident
+sequence number (its SSE `id`). It is appended to a capped list (2,000 events, kept 7 days) and
+published on a pub/sub channel.
+
+A client gets the recorded events first, then the live ones. A reconnect sends `Last-Event-ID`
+(or `?after=N`), so it resumes without duplicates. The stream ends after `finished`; use
+`?follow=true` to keep it open for later runs. A keep-alive comment is sent every 15 seconds.
+If publishing fails, the error is logged and the investigation carries on.
+
 ## Git history
 
 When a release is indexed, its **previous release** is the nearest ancestor commit that is

@@ -14,6 +14,7 @@ from rca.agent.runner import RunResult, investigate
 from rca.config import get_settings
 from rca.correlate.deploy_timeline import snapshot_configs_job
 from rca.db.session import make_engine, make_session_factory
+from rca.events import publisher
 from rca.graph.driver import make_driver
 from rca.graph.indexer import GraphIndexer
 from rca.graph.runtime import mirror_job
@@ -35,7 +36,7 @@ async def startup(ctx: dict[str, Any]) -> None:
 
     async def investigator(incident_id: uuid.UUID) -> RunResult:
         return await investigate(incident_id, session_factory=ctx["session_factory"], driver=ctx["neo4j"],
-                                 settings=settings)
+                                 settings=settings, on_event=publisher(ctx["redis"], incident_id))
 
     ctx["investigator"] = investigator
 

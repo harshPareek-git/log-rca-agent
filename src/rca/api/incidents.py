@@ -5,9 +5,11 @@ import uuid
 from typing import Annotated, Any
 
 import structlog
-from fastapi import APIRouter, HTTPException, Query, Response, status
+from fastapi import APIRouter, Header, HTTPException, Query, Response, status
+from fastapi.responses import StreamingResponse
 from redis.exceptions import RedisError
 
+from rca import events
 from rca.api.deps import AppSettings, DbSession, GraphDriver, JobQueue, OptionalGraphDriver, OptionalJobQueue
 from rca.core.models import (
     IncidentCreate,
@@ -75,6 +77,24 @@ async def build_context_pack(incident_id: uuid.UUID, session: DbSession, driver:
     except db.UnknownService:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
                             f"no service named {incident.service!r}: register it with POST /services") from None
+
+
+@router.get("/{incident_id}/events", response_class=StreamingResponse,
+            responses={200: {"content": {"text/event-stream": {}}}})
+async def incident_events(incident_id: uuid.UUID, session: DbSession, queue: JobQueue,
+                          after: Annotated[int, Query(ge=0)] = 0, follow: bool = False,
+                          last_event_id: Annotated[str | None, Header()] = None) -> StreamingResponse:
+    """The investigation's steps as Server-Sent Events (`curl -N`): started, tool_call, evidence,
+    text (the model's reasoning), report, budget_exceeded, finished. Recorded events come first;
+    `after` (or the Last-Event-ID header on reconnect) skips those already seen. The stream ends
+    after `finished` unless `follow=true`."""
+    if await session.get(Incident, incident_id) is None:
+        raise HTTPException(404, "incident not found")
+    if last_event_id and last_event_id.isdigit():
+        after = max(after, int(last_event_id))
+    return StreamingResponse(events.stream(queue, incident_id, after=after, follow=follow),
+                             media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
 @router.get("/{incident_id}", response_model=IncidentOut)
