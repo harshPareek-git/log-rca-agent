@@ -232,9 +232,9 @@ async def test_the_job_runs_the_investigator_and_marks_the_incident(v2, db_sessi
     assert incident.investigation_status is InvestigationStatus.FAILED
 
 
-@pytest.mark.parametrize("config_dir", ["missing", "empty"])
+@pytest.mark.parametrize(("config_dir", "code"), [("missing", None), ("empty", None), ("missing", "mcp")])
 async def test_no_credentials_is_a_clear_failure(v2, indexed_shop, neo4j_driver, db_session, monkeypatch, tmp_path,
-                                                 config_dir):
+                                                 config_dir, code):
     for var in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_PROFILE"):
         monkeypatch.delenv(var, raising=False)
     if config_dir == "missing":
@@ -245,7 +245,9 @@ async def test_no_credentials_is_a_clear_failure(v2, indexed_shop, neo4j_driver,
         monkeypatch.setenv("ANTHROPIC_CONFIG_DIR", str(tmp_path / "cfg"))
     incident, factory = v2
     result = await investigate(incident.id, session_factory=factory, driver=neo4j_driver,
-                               settings=indexed_shop.settings, connectors=NONE)  # client from settings
+                               settings=indexed_shop.settings,  # client from settings
+                               # code="mcp": the in-process MCP client, whose task group wraps errors
+                               connectors=NONE if code is None else {k: v for k, v in NONE.items() if k != "code"})
     assert (result.status, result.stop_reason) == (RunStatus.FAILED, "not_configured")
     run = await db_session.get(Investigation, result.investigation_id)
     await db_session.refresh(run)

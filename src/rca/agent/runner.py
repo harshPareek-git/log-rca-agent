@@ -194,6 +194,19 @@ def request_params(settings: Settings, tools: list[Any], first: str) -> dict[str
     return params
 
 
+def api_failure(e: BaseException) -> BaseException | None:
+    """The Anthropic API error (or missing-credentials error) behind `e`, if that is what it is. Looks
+    inside exception groups: the MCP client's task group wraps whatever its body raised."""
+    if isinstance(e, BaseExceptionGroup):
+        leaves = [leaf for sub in e.exceptions if (leaf := api_failure(sub)) is not None]
+        return leaves[0] if len(leaves) == len(e.exceptions) else None
+    if isinstance(e, anthropic.APIError | anthropic.CredentialsError):
+        return e
+    if isinstance(e, TypeError) and "authentication method" in str(e):
+        return e
+    return None
+
+
 def assistant_entry(message: Any) -> dict[str, Any]:
     return {"role": "assistant", "content": _jsonable(list(message.content)), "stop_reason": message.stop_reason,
             "model": message.model, "usage": _jsonable(message.usage)}
@@ -345,25 +358,23 @@ async def investigate(incident_id: uuid.UUID, *, session_factory: async_sessionm
                     result.report_problems = [f"no partial report: {e.__class__.__name__}"]
                 if result.report_problems and not result.partial:
                     result.status, result.stop_reason = RunStatus.INCOMPLETE, "invalid_report"
-    except (anthropic.APIError, anthropic.CredentialsError, TypeError) as e:
-        if isinstance(e, TypeError) and "authentication method" not in str(e):
-            await _finish(session_factory, run_id, RunStatus.FAILED, stop_reason="crashed", error=repr(e)[:2000])
+    except BaseException as raised:
+        failure = api_failure(raised)
+        if failure is None:
+            await _finish(session_factory, run_id, RunStatus.FAILED, stop_reason="crashed", error=repr(raised)[:2000])
+            await emit({"type": "finished", "status": "failed", "error": repr(raised)[:500]})
             raise
-        message = str(e)
-        if isinstance(e, TypeError | anthropic.CredentialsError):  # the SDK found no credentials at all
+        message = str(failure)
+        if isinstance(failure, TypeError | anthropic.CredentialsError):  # the SDK found no credentials at all
             result.status, result.stop_reason = RunStatus.FAILED, "not_configured"
             message = str(AgentNotConfigured("no Anthropic credentials: set ANTHROPIC_API_KEY or run `ant auth login`"))
         else:
-            result.status, result.stop_reason = RunStatus.FAILED, f"api_error:{e.__class__.__name__}"
+            result.status, result.stop_reason = RunStatus.FAILED, f"api_error:{failure.__class__.__name__}"
         log.error("investigation_api_error", error=message[:500])
         await _save(session_factory, run_id, transcript=transcript, usage=dict(result.usage), cost_usd=budget.cost_usd)
         await _finish(session_factory, run_id, result.status, stop_reason=result.stop_reason, error=message[:2000])
         await emit({"type": "finished", "status": result.status.value, "error": message[:500]})
         return result
-    except BaseException as e:
-        await _finish(session_factory, run_id, RunStatus.FAILED, stop_reason="crashed", error=repr(e)[:2000])
-        await emit({"type": "finished", "status": "failed", "error": repr(e)[:500]})
-        raise
     result.cost_usd, result.budget = budget.cost_usd, budget.summary()
     report = {"text": result.final_text, "report": as_dict(result.report), "valid": not result.report_problems,
               "problems": result.report_problems, "revisions": result.revisions, "partial": result.partial,
