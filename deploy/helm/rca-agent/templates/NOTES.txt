@@ -1,0 +1,14 @@
+Log RCA Agent is installed in {{ .Release.Namespace }}, watching namespace {{ .Values.watch.namespace }}.
+
+Open the UI:
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "rca.fullname" . }}-api 8000:{{ .Values.api.service.port }}
+  open http://127.0.0.1:8000/ui/incidents
+
+Check it:
+  kubectl -n {{ .Release.Namespace }} get pods -l app.kubernetes.io/instance={{ .Release.Name }}
+  curl -s http://127.0.0.1:8000/readyz
+{{- if not .Values.networkPolicy.kubeApi.cidrs }}
+
+The NetworkPolicy allows the Kubernetes API at the addresses found while installing. If they change
+(a new control plane), run `helm upgrade` again or set networkPolicy.kubeApi.cidrs.
+{{- end }}

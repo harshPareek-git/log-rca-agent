@@ -1,0 +1,67 @@
+{{- if .Values.redis.enabled }}
+{{- $sel := dict "ctx" $ "component" "redis" }}
+{{- $v := .Values.redis }}
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ include "rca.fullname" . }}-redis
+  labels: {{- include "rca.labels" . | nindent 4 }}
+    {{- include "rca.selector" $sel | nindent 4 }}
+spec:
+  serviceName: {{ include "rca.fullname" . }}-redis
+  replicas: 1
+  selector:
+    matchLabels: {{- include "rca.selector" $sel | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "rca.selector" $sel | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999   # the image's redis user
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: redis
+          image: {{ $v.image }}
+          # The job queue survives restarts (appendonly); a password even inside the network policy.
+          args: ["redis-server", "--appendonly", "yes", "--dir", "/data", "--requirepass", "$(REDIS_PASSWORD)"]
+          env:
+            - name: REDIS_PASSWORD
+              valueFrom: {secretKeyRef: {name: {{ include "rca.fullname" . }}-internal, key: redis-password}}
+            - {name: REDISCLI_AUTH, value: "$(REDIS_PASSWORD)"}  # for the probes' redis-cli
+          ports:
+            - {name: redis, containerPort: 6379}
+          securityContext: {{- include "rca.containerSecurity" . | nindent 12 }}
+          readinessProbe:
+            exec: {command: ["redis-cli", "ping"]}
+            periodSeconds: 5
+            timeoutSeconds: 5
+          livenessProbe:
+            exec: {command: ["redis-cli", "ping"]}
+            initialDelaySeconds: 15
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 6
+          resources: {{- toYaml $v.resources | nindent 12 }}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- include "rca.storageClass" $v.storage.storageClass | nindent 8 }}
+        resources: {requests: {storage: {{ $v.storage.size }}}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "rca.fullname" . }}-redis
+  labels: {{- include "rca.labels" . | nindent 4 }}
+spec:
+  selector: {{- include "rca.selector" $sel | nindent 4 }}
+  ports:
+    - {name: redis, port: 6379, targetPort: redis}
+{{- end }}

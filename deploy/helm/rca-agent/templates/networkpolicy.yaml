@@ -1,0 +1,84 @@
+{{- if .Values.networkPolicy.enabled }}
+{{- $np := .Values.networkPolicy }}
+{{- $app := dict "app.kubernetes.io/instance" .Release.Name "app.kubernetes.io/name" (include "rca.name" .) }}
+{{- /* The API server's real addresses: policies see traffic after the Service's address is translated. */}}
+{{- $kubeApi := $np.kubeApi.cidrs }}
+{{- if not $kubeApi }}
+{{- $slice := lookup "discovery.k8s.io/v1" "EndpointSlice" "default" "kubernetes" }}
+{{- range ($slice.endpoints | default list) }}{{ range .addresses }}{{ $kubeApi = append $kubeApi (printf "%s/32" .) }}{{ end }}{{ end }}
+{{- end }}
+# The API and the worker: in from the configured sources only; out to DNS, the bundled stores,
+# the Kubernetes API and the egress allowlist. Nothing else.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "rca.fullname" . }}-app
+  labels: {{- include "rca.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchExpressions:
+      - {key: app.kubernetes.io/instance, operator: In, values: [{{ .Release.Name | quote }}]}
+      - {key: app.kubernetes.io/component, operator: In, values: [api, worker]}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - ports: [{port: {{ .Values.api.port }}, protocol: TCP}]
+      {{- with $np.apiIngressFrom }}
+      from: {{- toYaml . | nindent 8 }}
+      {{- end }}
+    - ports: [{port: {{ .Values.worker.metricsPort }}, protocol: TCP}]
+      {{- with $np.metricsIngressFrom }}
+      from: {{- toYaml . | nindent 8 }}
+      {{- end }}
+  egress:
+    - to:  # DNS
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {k8s-app: kube-dns}}
+      ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
+    - to:  # the bundled Postgres, Redis and Neo4j
+        - podSelector:
+            matchExpressions:
+              - {key: app.kubernetes.io/instance, operator: In, values: [{{ .Release.Name | quote }}]}
+              - {key: app.kubernetes.io/component, operator: In, values: [postgresql, redis, neo4j]}
+      ports: [{port: 5432, protocol: TCP}, {port: 6379, protocol: TCP}, {port: 7687, protocol: TCP}]
+    {{- if $kubeApi }}
+    - to:  # the Kubernetes API (read-only calls; see the Role)
+        {{- range $kubeApi }}
+        - ipBlock: {cidr: {{ . }}}
+        {{- end }}
+      ports: [{port: {{ $np.kubeApi.port }}, protocol: TCP}, {port: 443, protocol: TCP}]
+    {{- end }}
+    {{- range $np.egress }}
+    - to:
+        - ipBlock:
+            cidr: {{ .cidr }}
+            {{- with .except }}
+            except: {{- toYaml . | nindent 14 }}
+            {{- end }}
+      {{- with .ports }}
+      ports:
+        {{- range . }}
+        - {port: {{ . }}, protocol: TCP}
+        {{- end }}
+      {{- end }}
+    {{- end }}
+---
+# The bundled stores: only the API and the worker may connect; they connect to nothing.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "rca.fullname" . }}-stores
+  labels: {{- include "rca.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchExpressions:
+      - {key: app.kubernetes.io/instance, operator: In, values: [{{ .Release.Name | quote }}]}
+      - {key: app.kubernetes.io/component, operator: In, values: [postgresql, redis, neo4j]}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - {key: app.kubernetes.io/instance, operator: In, values: [{{ .Release.Name | quote }}]}
+              - {key: app.kubernetes.io/component, operator: In, values: [api, worker]}
+  egress: []
+{{- end }}

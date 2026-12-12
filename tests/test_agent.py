@@ -252,3 +252,18 @@ async def test_no_credentials_is_a_clear_failure(v2, indexed_shop, neo4j_driver,
     run = await db_session.get(Investigation, result.investigation_id)
     await db_session.refresh(run)
     assert "ant auth login" in run.error
+
+
+async def test_agent_model_heuristic_needs_no_credentials(v2, indexed_shop, neo4j_driver, db_session, monkeypatch,
+                                                          tmp_path):
+    """AGENT_MODEL=heuristic (demos, the kind install): the scripted model from rca.evals, no API key."""
+    for var in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_PROFILE"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("ANTHROPIC_CONFIG_DIR", str(tmp_path / "nowhere"))
+    incident, factory = v2
+    settings = indexed_shop.settings.model_copy(update={"agent_model": "heuristic"})
+    async with fake_loki(ERRORS) as loki:
+        result = await investigate(incident.id, session_factory=factory, driver=neo4j_driver, settings=settings,
+                                   connectors={"k8s": None, "loki": loki, "prom": None})
+    assert result.status is RunStatus.DONE and result.report is not None
+    assert indexed_shop.shas["shop-v2"].startswith(result.report.root_cause.commit)  # names the bug commit

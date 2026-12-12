@@ -1,0 +1,123 @@
+# Log RCA Agent. Every setting the app reads (rca.config.Settings) is an environment variable:
+# plain ones go in `config`, secret ones in `secrets` (or in a Secret you manage: `existingSecret`).
+
+image:
+  repository: rca-agent
+  tag: ""            # default: the chart's appVersion
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+# Plain settings (a ConfigMap). DATABASE_URL, REDIS_URL and NEO4J_URL are set by the chart when it
+# runs those stores itself (postgresql/redis/neo4j.enabled); K8S_NAMESPACE comes from `watch`.
+config:
+  ENV: prod
+  LOG_LEVEL: INFO
+  AGENT_MODEL: claude-opus-5-5     # "heuristic": the free scripted model (demos; no credentials)
+  EMBEDDINGS: fastembed            # downloads a small model once (needs egress to Hugging Face)
+  LOKI_URL: http://loki.monitoring:3100
+  PROMETHEUS_URL: http://prometheus.monitoring:9090
+  PUBLIC_BASE_URL: http://localhost:8000
+  # OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger.monitoring:4318
+  # AUTH_REQUIRED: "true"
+  # OIDC_ISSUER: https://sso.example.com
+  # OIDC_CLIENT_ID: rca
+  # OIDC_REVIEWER_GROUPS: '["sre"]'
+
+# Secret settings: env var -> value. Empty values are left out. Prefer existingSecret in production
+# (an external-secrets or sealed-secrets object with the same keys) so no secret sits in a values file.
+secrets:
+  OPENROUTER_API_KEY: ""     # required by the app's settings; any value if you don't use /rca
+  ANTHROPIC_API_KEY: ""      # the investigation agent (unless AGENT_MODEL=heuristic)
+  # GITHUB_TOKEN, GITHUB_WEBHOOK_SECRET, ALERTMANAGER_TOKEN, API_USERS, OIDC_CLIENT_SECRET,
+  # SESSION_SECRET, PUBLISH_GITHUB_TOKEN, SLACK_WEBHOOK_URL, MCP_TOKEN, ...
+existingSecret: ""
+
+# The namespace the agent investigates: a read-only Role there (pods, events, configmaps,
+# deployments, replicasets) bound to the agent's ServiceAccount.
+watch:
+  namespace: default
+
+serviceAccount:
+  create: true
+  name: ""
+
+api:
+  replicas: 1
+  port: 8000
+  service:
+    type: ClusterIP
+    port: 8000
+  resources:
+    requests: {cpu: 100m, memory: 512Mi}
+    limits: {memory: 1Gi}
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+worker:
+  replicas: 1                 # one: it owns the repo checkouts on its volume (ReadWriteOnce)
+  metricsPort: 9101
+  resources:
+    requests: {cpu: 250m, memory: 768Mi}
+    limits: {memory: 2Gi}
+  persistence:                # repo checkouts, parser data, the embedding model
+    size: 10Gi
+    storageClass: ""
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+# Bundled data stores. Disable one to use your own; then set its URL in secrets
+# (DATABASE_URL, REDIS_URL) or config/secrets (NEO4J_URL, NEO4J_USER, NEO4J_PASSWORD).
+# Their passwords are generated once and kept in the <release>-internal Secret.
+postgresql:
+  enabled: true
+  image: pgvector/pgvector:pg17
+  database: rca
+  user: rca
+  storage: {size: 5Gi, storageClass: ""}
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {memory: 1Gi}
+
+redis:
+  enabled: true
+  image: redis:8-alpine
+  storage: {size: 1Gi, storageClass: ""}
+  resources:
+    requests: {cpu: 50m, memory: 64Mi}
+    limits: {memory: 256Mi}
+
+neo4j:
+  enabled: true
+  image: neo4j:5.26-community
+  heapMax: 1G
+  pageCache: 512M
+  storage: {size: 5Gi, storageClass: ""}
+  resources:
+    requests: {cpu: 250m, memory: 1Gi}
+    limits: {memory: 2Gi}
+
+networkPolicy:
+  enabled: true
+  # Who may reach the API (port 8000). Empty: anyone. E.g. only the ingress controller:
+  # - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: ingress-nginx}}
+  apiIngressFrom: []
+  # Who may scrape the worker's metrics (port 9101). Empty: anyone.
+  metricsIngressFrom: []
+  # The Kubernetes API server, for the agent's read-only calls. Empty: looked up from the cluster
+  # when installing (the `kubernetes` Service's endpoints).
+  kubeApi:
+    cidrs: []
+    port: 6443
+  # Everything else the API and worker may connect to, besides DNS, the bundled stores and the
+  # Kubernetes API. Default: HTTPS to public addresses (Claude, GitHub, Slack, Hugging Face).
+  # Add Loki, Prometheus and your OTLP collector here.
+  egress:
+    - cidr: 0.0.0.0/0
+      except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16]
+      ports: [443]

@@ -13,6 +13,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from rca.api.auth import LoginRequired, api_gate, ui_gate
 from rca.api.graph import router as graph_router
+from rca.api.health import router as health_router
 from rca.api.incidents import router as incidents_router
 from rca.api.investigations import router as investigations_router
 from rca.api.middleware import request_context
@@ -87,6 +88,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(reviews_router, dependencies=reviewer_writes)
     app.include_router(repos_router, dependencies=admin_writes)
     app.include_router(graph_router, dependencies=admin_writes)
+    app.include_router(health_router)  # probes: never behind the sign-in
     app.include_router(webhooks_router)
     app.include_router(oidc_router)
     app.include_router(ui_router, dependencies=[Depends(ui_gate)])

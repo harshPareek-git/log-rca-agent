@@ -1,0 +1,9 @@
+# Only pyproject.toml, uv.lock, alembic.ini, migrations/ and src/ go into the image.
+*
+!pyproject.toml
+!uv.lock
+!alembic.ini
+!migrations/
+!src/
+**/__pycache__
+**/*.py[cod]

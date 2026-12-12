@@ -1,0 +1,79 @@
+{{- $sel := dict "ctx" $ "component" "api" }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "rca.fullname" . }}-api
+  labels: {{- include "rca.labels" . | nindent 4 }}
+    {{- include "rca.selector" $sel | nindent 4 }}
+spec:
+  replicas: {{ .Values.api.replicas }}
+  selector:
+    matchLabels: {{- include "rca.selector" $sel | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "rca.selector" $sel | nindent 8 }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/config.yaml") . | sha256sum }}
+        {{- with .Values.api.podAnnotations }}{{ toYaml . | nindent 8 }}{{ end }}
+    spec:
+      serviceAccountName: {{ include "rca.serviceAccountName" . }}
+      securityContext: {{- include "rca.podSecurity" . | nindent 8 }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      initContainers: {{- include "rca.migrateContainer" . | nindent 8 }}
+      containers:
+        - name: api
+          image: {{ include "rca.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["uvicorn", "rca.api.app:app", "--host", "0.0.0.0", "--port", "{{ .Values.api.port }}", "--no-access-log"]
+          ports:
+            - {name: http, containerPort: {{ .Values.api.port }}}
+          env: {{- include "rca.env" . | nindent 12 }}
+          envFrom: {{- include "rca.envFrom" . | nindent 12 }}
+          securityContext: {{- include "rca.containerSecurity" . | nindent 12 }}
+          # Liveness: the process answers (no dependencies, so a database outage doesn't restart it).
+          # Readiness: Postgres, Redis and Neo4j answer; until then the Service sends it no traffic.
+          startupProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 2
+            failureThreshold: 60
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 6
+          readinessProbe:
+            httpGet: {path: /readyz, port: http}
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources: {{- toYaml .Values.api.resources | nindent 12 }}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            - {name: logs, mountPath: /app/logs}
+            - {name: data, mountPath: /data}
+      volumes:
+        - {name: tmp, emptyDir: {}}
+        - {name: logs, emptyDir: {}}
+        - {name: data, emptyDir: {}}
+      {{- with .Values.api.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.api.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.api.affinity }}
+      affinity: {{- toYaml . | nindent 8 }}
+      {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "rca.fullname" . }}-api
+  labels: {{- include "rca.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.api.service.type }}
+  selector: {{- include "rca.selector" $sel | nindent 4 }}
+  ports:
+    - {name: http, port: {{ .Values.api.service.port }}, targetPort: http}

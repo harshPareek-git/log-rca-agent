@@ -58,6 +58,7 @@ class WorkerSettings:
 
     redis_settings = RedisSettings.from_dsn(settings.redis_url.get_secret_value())
     queue_name = QUEUE_NAME
+    health_check_interval = 60  # seconds; `arq --check rca.worker.WorkerSettings` (the liveness probe) reads it
     functions = [
         func(
             investigate_incident,

@@ -79,6 +79,11 @@ jobs:
       - name: Validate deploy/docker-compose.yml (every profile)
         run: docker compose -f deploy/docker-compose.yml --profile observability config --quiet
 
+      - name: Lint the Helm chart (default and kind values)
+        run: |
+          helm lint deploy/helm/rca-agent
+          helm template t deploy/helm/rca-agent -f deploy/helm/kind-values.yaml > /dev/null
+
       - name: Lint (ruff)
         run: uv run ruff check --output-format=github .  # findings show inline on the PR diff
 

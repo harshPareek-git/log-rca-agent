@@ -1325,6 +1325,64 @@ which serves them on `:9101` (`WORKER_METRICS_PORT`). Compose's Prometheus scrap
 | `rca_llm_cost_usd_total`, `rca_llm_tokens_total` | kind (input, output, cache reads and writes) | model spend |
 | `rca_tool_calls_total`, `rca_tool_call_seconds` | tool, outcome (ok, error) | tool calls and errors |
 
+## Deploying (container image and Helm chart)
+
+**Image.** `Dockerfile` is multi-stage: uv installs the locked dependencies and the project into
+`/app/.venv` in a build stage; the runtime stage has no compilers and no uv, only the venv, `git`,
+`tini` and the code parser (`code-review-graph`, in `/opt/parser`). It runs as uid 10001 with a
+read-only root filesystem; writable paths are `/data` (checkouts, parser data, models), `/app/logs`
+and `/tmp`. One image serves both processes:
+
+```bash
+docker build -t rca-agent:dev .
+# API (default command): uvicorn rca.api.app:app on :8000
+# worker:                arq rca.worker.WorkerSettings
+```
+
+**Chart** (`deploy/helm/rca-agent`):
+
+| Object | What |
+|---|---|
+| `api` Deployment + Service | init container runs `alembic upgrade head`; probes below |
+| `worker` Deployment + PVC | same migration init container; `/data` on a ReadWriteOnce volume, so `Recreate` |
+| Postgres, Redis, Neo4j StatefulSets | bundled; disable each with `<store>.enabled=false` and set its URL in `secrets` |
+| `<release>-secrets` Secret | `secrets:` values (or bring your own: `existingSecret`) |
+| `<release>-internal` Secret | the stores' passwords, generated once, kept on upgrade and uninstall |
+| ServiceAccount + Role in `watch.namespace` | read-only: pods, events, configmaps, deployments, replicasets |
+| NetworkPolicies | app pods: in on 8000/9101 only; out to DNS, the stores, the Kubernetes API and `networkPolicy.egress` (default: HTTPS to public addresses). Stores: in from the app pods only, out to nothing |
+
+Probes: `GET /healthz` (liveness: the process answers, nothing else) and `GET /readyz` (readiness:
+Postgres, Redis and Neo4j each answer within 2 s; a `503` names the one that didn't). The worker's
+liveness is `python -m rca.worker_alive`: is the health key the worker refreshes every 60 s still there
+(like `arq --check`, without importing the whole app on every probe).
+Migrations take a Postgres advisory lock, so every pod can run them at once.
+
+```bash
+helm upgrade --install rca-agent deploy/helm/rca-agent -n rca --create-namespace \
+  --set watch.namespace=shop --set existingSecret=rca-agent-secrets \
+  --set config.LOKI_URL=http://loki.monitoring:3100 \
+  --set-json 'networkPolicy.egress=[{"cidr":"0.0.0.0/0","except":["10.0.0.0/8","172.16.0.0/12","192.168.0.0/16"],"ports":[443]},{"cidr":"10.0.40.0/24","ports":[3100,9090]}]'
+```
+
+**On kind**, next to the sample shop (after `deploy/k8s/up.sh` and with the compose observability
+profile running):
+
+```bash
+deploy/helm/kind-install.sh
+kubectl -n rca port-forward svc/rca-agent-api 8010:8000   # http://127.0.0.1:8010/ui/incidents
+```
+
+It builds and loads the image, installs with `deploy/helm/kind-values.yaml` (`AGENT_MODEL=heuristic`:
+the free scripted model, so no API key and no cost; `EMBEDDINGS=hash`), creates an admin token in
+`.cache/kind/admin-token`, allows egress to the host's Loki, Prometheus and Jaeger, copies a mirror
+of this repo onto the worker's volume and registers it as the shop's repo (`file://`, so `ENV=dev`).
+For Claude instead, set `config.AGENT_MODEL=claude-opus-5-5` and `secrets.ANTHROPIC_API_KEY`.
+
+Give Docker at least 8 GB of memory for this: the chart (about 2 GB with Neo4j) runs next to the
+compose stack and the shop. With 4 GB the VM swaps, probes time out and pods restart. Scale it down
+when you're done: `kubectl -n rca scale deploy,sts --all --replicas=0` (the install script scales it
+back up).
+
 ## Git history
 
 When a release is indexed, its **previous release** is the nearest ancestor commit that is

@@ -1,0 +1,45 @@
+# The chart on the local kind cluster (deploy/k8s/up.sh), next to the sample shop. Installed by
+# deploy/helm/kind-install.sh, which adds the host's address to the egress allowlist and an admin token.
+image:
+  repository: rca-agent
+  tag: dev
+  pullPolicy: Never          # loaded with `kind load docker-image`, not pulled
+
+watch:
+  namespace: shop
+
+config:
+  ENV: dev                   # dev: the shop repo is registered from a file:// mirror on the worker's volume
+  LOG_LEVEL: INFO
+  AGENT_MODEL: heuristic     # the free scripted model: no API key, no cost. Set claude-opus-5-5 + ANTHROPIC_API_KEY for Claude.
+  EMBEDDINGS: hash           # nothing to download
+  # Loki, Prometheus and Jaeger run in the compose stack on the host (Docker Desktop's host address).
+  LOKI_URL: http://host.docker.internal:3100
+  PROMETHEUS_URL: http://host.docker.internal:9090
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://host.docker.internal:4318
+  PUBLIC_BASE_URL: http://127.0.0.1:8010
+
+secrets:
+  OPENROUTER_API_KEY: not-used
+
+api:
+  resources:
+    requests: {cpu: 50m, memory: 256Mi}
+    limits: {memory: 1Gi}
+worker:
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {memory: 2Gi}
+  persistence: {size: 2Gi}
+
+postgresql:
+  storage: {size: 1Gi}
+redis:
+  storage: {size: 256Mi}
+neo4j:
+  heapMax: 512M
+  pageCache: 256M
+  storage: {size: 2Gi}
+  resources:
+    requests: {cpu: 100m, memory: 768Mi}
+    limits: {memory: 1536Mi}

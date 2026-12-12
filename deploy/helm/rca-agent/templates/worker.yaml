@@ -1,0 +1,87 @@
+{{- $sel := dict "ctx" $ "component" "worker" }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "rca.fullname" . }}-worker
+  labels: {{- include "rca.labels" . | nindent 4 }}
+spec:
+  accessModes: ["ReadWriteOnce"]
+  {{- include "rca.storageClass" .Values.worker.persistence.storageClass | nindent 2 }}
+  resources:
+    requests: {storage: {{ .Values.worker.persistence.size }}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "rca.fullname" . }}-worker
+  labels: {{- include "rca.labels" . | nindent 4 }}
+    {{- include "rca.selector" $sel | nindent 4 }}
+spec:
+  replicas: {{ .Values.worker.replicas }}
+  strategy: {type: Recreate}  # the volume is ReadWriteOnce: the old pod lets go before the new one starts
+  selector:
+    matchLabels: {{- include "rca.selector" $sel | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "rca.selector" $sel | nindent 8 }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/config.yaml") . | sha256sum }}
+        prometheus.io/scrape: "true"
+        prometheus.io/port: {{ .Values.worker.metricsPort | quote }}
+        {{- with .Values.worker.podAnnotations }}{{ toYaml . | nindent 8 }}{{ end }}
+    spec:
+      serviceAccountName: {{ include "rca.serviceAccountName" . }}
+      securityContext: {{- include "rca.podSecurity" . | nindent 8 }}
+      terminationGracePeriodSeconds: 60  # arq finishes the current job step before exiting
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      initContainers: {{- include "rca.migrateContainer" . | nindent 8 }}
+      containers:
+        - name: worker
+          image: {{ include "rca.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["arq", "rca.worker.WorkerSettings"]
+          ports:
+            - {name: metrics, containerPort: {{ .Values.worker.metricsPort }}}
+          env:
+            {{- include "rca.env" . | nindent 12 }}
+            - {name: WORKER_METRICS_PORT, value: {{ .Values.worker.metricsPort | quote }}}
+          envFrom: {{- include "rca.envFrom" . | nindent 12 }}
+          securityContext: {{- include "rca.containerSecurity" . | nindent 12 }}
+          # Alive while its health-check key in Redis is fresh (written every 60 s by the job loop).
+          # rca.worker_alive imports only redis; `arq --check` would load the whole app on every probe.
+          livenessProbe:
+            exec: {command: ["python", "-m", "rca.worker_alive"]}
+            initialDelaySeconds: 90
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 4
+          resources: {{- toYaml .Values.worker.resources | nindent 12 }}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            - {name: logs, mountPath: /app/logs}
+            - {name: data, mountPath: /data}
+      volumes:
+        - {name: tmp, emptyDir: {}}
+        - {name: logs, emptyDir: {}}
+        - {name: data, persistentVolumeClaim: {claimName: {{ include "rca.fullname" . }}-worker}}
+      {{- with .Values.worker.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.worker.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.worker.affinity }}
+      affinity: {{- toYaml . | nindent 8 }}
+      {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "rca.fullname" . }}-worker-metrics
+  labels: {{- include "rca.labels" . | nindent 4 }}
+spec:
+  selector: {{- include "rca.selector" $sel | nindent 4 }}
+  ports:
+    - {name: metrics, port: {{ .Values.worker.metricsPort }}, targetPort: metrics}

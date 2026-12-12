@@ -1,0 +1,6 @@
+apiVersion: v2
+name: rca-agent
+description: Log RCA Agent - API, worker, Postgres, Redis and Neo4j, with read-only access to one namespace.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

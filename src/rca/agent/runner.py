@@ -51,6 +51,8 @@ from rca.correlate.suspects import save_context_pack
 from rca.db import investigations as runs
 from rca.db import runtime as db
 from rca.db.models import Incident, Investigation
+from rca.evals.heuristic import MODEL as HEURISTIC
+from rca.evals.heuristic import Heuristic
 from rca.repos.sync import checkout_dir
 
 logger = structlog.get_logger(__name__)
@@ -329,6 +331,8 @@ async def _investigate(incident_id: uuid.UUID, *, session_factory: async_session
     transcript: list[dict[str, Any]] = [{"role": "user", "content": first}]
     await emit({"type": "started", "model": settings.agent_model})
     try:
+        if client is None and settings.agent_model == HEURISTIC:  # free, scripted, no credentials (demos, kind)
+            client = Heuristic(incident.service, pack).client()
         client = (client or make_client(settings)).with_options(timeout=max(30.0, budget.max_seconds))
         async with open_connectors(settings, session_factory, driver, connectors) as conn:
             checkout = conn.get("checkout")
