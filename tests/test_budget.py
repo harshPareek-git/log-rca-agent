@@ -61,8 +61,8 @@ def searcher(service: str, sleep_on_turn: int | None = None):
     return script
 
 
-async def run(v2, indexed_shop, neo4j_driver, script, **limits):
-    incident, factory = v2
+async def run(v2_run, indexed_shop, neo4j_driver, script, **limits):
+    incident, factory = v2_run
     settings = indexed_shop.settings.model_copy(update=limits)
     fake = FakeClaude(script)
     async with fake_loki(ERRORS) as loki:
@@ -83,7 +83,8 @@ async def test_the_tool_call_cap_ends_with_a_partial_report(v2, indexed_shop, ne
     await db_session.refresh(run_row)
     assert run_row.status is RunStatus.INCOMPLETE and run_row.stop_reason == "budget:tool_calls"
     assert run_row.cost_usd == pytest.approx(3 * PER_TURN)  # cost recorded, the report request included
-    assert run_row.report["partial"] and run_row.report["valid"] and run_row.report["budget"]["limits"]["tool_calls"] == 2
+    assert run_row.report["partial"] and run_row.report["valid"]
+    assert run_row.report["budget"]["limits"]["tool_calls"] == 2
 
 
 async def test_the_cost_cap_stops_before_running_the_pending_tools(v2, indexed_shop, neo4j_driver):  # noqa: F811
