@@ -73,9 +73,12 @@ async def alertmanager(payload: AlertmanagerPayload, session: DbSession, setting
 
     created = {o.incident_id for o in outcomes if o.action == "created" and o.incident_id is not None}
     for incident_id in created:
+        if queue is None:  # Redis unreachable: leave it startable (POST /incidents/{id}/investigate later)
+            logger.warning("investigation not queued", incident_id=str(incident_id), error="job queue unavailable")
+            continue
         _incident, previous, started = await incident_queries.request_investigation(session, incident_id)
         await session.commit()
-        if not started or queue is None:
+        if not started:
             continue
         try:
             await queue.enqueue_job(INVESTIGATE, str(incident_id), _job_id=investigation_job_id(incident_id))

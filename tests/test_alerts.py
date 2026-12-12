@@ -143,3 +143,17 @@ async def test_malformed_payloads_are_422(make_api):
     async with api:
         assert (await api.post("/webhooks/alertmanager", json=bad)).status_code == 422
         assert (await api.post("/webhooks/alertmanager", json={"alerts": "nope"})).status_code == 422
+
+
+async def test_with_redis_down_the_incident_stays_startable(make_api, db_session):
+    """No job queue: the incident is still opened, and nothing claims an investigation is queued,
+    so POST /incidents/{id}/investigate can start it once Redis is back."""
+    api, _queue = await make_api()
+    api._transport.app.dependency_overrides[get_optional_job_queue] = lambda: None
+    service = f"svc-{uuid.uuid4().hex[:8]}"
+    r = await api.post("/webhooks/alertmanager", json=payload(alert(service)))
+    [outcome] = r.json()["outcomes"]
+    assert outcome["action"] == "created" and outcome["investigation_enqueued"] is False
+    [incident] = await incidents_for(db_session, service)
+    await db_session.refresh(incident)
+    assert incident.investigation_status is None  # not "queued" with no job behind it

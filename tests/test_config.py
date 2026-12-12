@@ -27,3 +27,16 @@ def test_secret_is_masked(no_env_config, monkeypatch):
 
     assert "sk-or-not-a-real-key" not in repr(settings)
     assert settings.openrouter_api_key.get_secret_value() == "sk-or-not-a-real-key"
+
+
+def test_the_readme_documents_every_setting():
+    """The README's configuration reference must list each setting; a new one without docs fails here."""
+    import re
+
+    from rca.config import PROJECT_ROOT, Settings
+
+    readme = (PROJECT_ROOT / "README.md").read_text()
+    reference = readme.split("## Configuration reference", 1)[1].split("\n## ", 1)[0]
+    documented = set(re.findall(r"`([A-Z][A-Z0-9_]+)`", reference))
+    missing = {name.upper() for name in Settings.model_fields} - documented
+    assert not missing, f"add to the README's configuration reference: {sorted(missing)}"

@@ -129,11 +129,15 @@ async def list_incidents(
     status_code=status.HTTP_202_ACCEPTED,
     responses={200: {"model": InvestigationRequested, "description": "Already queued, running or done"}},
 )
-async def investigate_incident(incident_id: uuid.UUID, session: DbSession, queue: JobQueue,
-                               response: Response) -> InvestigationRequested:
+async def investigate_incident(
+    incident_id: uuid.UUID, session: DbSession, queue: JobQueue, response: Response,
+    rerun: Annotated[bool, Query(description="Start again even if one finished (a new run; the old one is kept)")]
+    = False,
+) -> InvestigationRequested:
     """Start a background investigation. Safe to call repeatedly: while one is queued or
-    running, or once it is done, this changes nothing and returns 200. A failed one is retried."""
-    incident, previous, started = await incident_queries.request_investigation(session, incident_id)
+    running, or once it is done, this changes nothing and returns 200. A failed one is retried.
+    `rerun=true` also starts a finished one again, e.g. after raising a budget it ran out of."""
+    incident, previous, started = await incident_queries.request_investigation(session, incident_id, rerun=rerun)
     if incident is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"incident {incident_id} not found")
     job_id = investigation_job_id(incident_id)

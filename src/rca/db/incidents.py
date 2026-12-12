@@ -54,12 +54,13 @@ async def list_incidents(
 
 
 async def request_investigation(
-    session: AsyncSession, incident_id: uuid.UUID
+    session: AsyncSession, incident_id: uuid.UUID, *, rerun: bool = False
 ) -> tuple[Incident | None, InvestigationStatus | None, bool]:
     """Atomically mark an incident's investigation `queued` if it may start.
 
     May start from: never investigated (NULL), or `failed` (a retry). Not from `queued` or
-    `running` (one is in progress) or `done` (asking again changes nothing: idempotent).
+    `running` (one is in progress) or `done` (asking again changes nothing: idempotent), unless
+    `rerun`: then a finished one starts again (e.g. after it ran out of budget and the budget was raised).
 
     Returns (incident, previous status, started). incident is None if it doesn't exist.
     One UPDATE ... WHERE does the check and the change together, so two requests at the same
@@ -74,7 +75,9 @@ async def request_investigation(
             Incident.id == incident_id,
             or_(
                 Incident.investigation_status.is_(None),
-                Incident.investigation_status == InvestigationStatus.FAILED,
+                Incident.investigation_status.in_(
+                    [InvestigationStatus.FAILED, *([InvestigationStatus.DONE] if rerun else [])]
+                ),
             ),
         )
         .values(investigation_status=InvestigationStatus.QUEUED)

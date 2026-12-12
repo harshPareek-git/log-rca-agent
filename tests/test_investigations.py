@@ -102,6 +102,22 @@ async def test_rules_by_current_status(api, db_session, incident, current, expec
     assert len(api.queue.calls) == (1 if expect_enqueued else 0)
 
 
+@pytest.mark.parametrize("current, expect_code, expect_enqueued", [
+    (InvestigationStatus.DONE, 202, True),  # finished (e.g. out of budget): run it again
+    (InvestigationStatus.RUNNING, 200, False),  # never two at once
+    (InvestigationStatus.QUEUED, 200, False),
+])
+async def test_rerun_starts_a_finished_investigation_again(api, db_session, incident, current, expect_code,
+                                                           expect_enqueued):
+    await set_investigation_status(db_session, incident.id, current)
+    await db_session.commit()
+
+    response = await api.post(f"/incidents/{incident.id}/investigate?rerun=true")
+
+    assert response.status_code == expect_code and response.json()["enqueued"] is expect_enqueued
+    assert len(api.queue.calls) == (1 if expect_enqueued else 0)
+
+
 async def test_unknown_incident_is_404(api):
     assert (await api.post(f"/incidents/{uuid.uuid4()}/investigate")).status_code == 404
 
