@@ -308,8 +308,9 @@ async def test_the_kind_cluster_timeline(db_session, neo4j_driver, indexed_shop)
                                               session=db_session, driver=neo4j_driver, k8s=k8s, loki=loki)
     except ConnectorError as e:
         pytest.skip(f"local cluster not reachable: {e}")
-    rollouts = [e for e in timeline.events if e.kind == "rollout"]
-    assert rollouts and all(e.to_ref in {"v1", "v2"} for e in rollouts)
+    # The cluster has also run the eval bug releases (v3..v11, evals/cases); this test's repo has v1 and v2.
+    rollouts = [e for e in timeline.events if e.kind == "rollout" and e.to_ref in {"v1", "v2"}]
+    assert rollouts
     for e in rollouts:  # rca-shop:v1 / v2 -> the synced shop's shop-v1 / shop-v2
         assert e.to_sha == indexed_shop.shas[f"shop-{e.to_ref}"]
     assert any(e.kind == "config" and e.configmap == "shop-config" for e in timeline.events)

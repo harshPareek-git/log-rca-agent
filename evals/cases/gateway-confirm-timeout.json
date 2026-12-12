@@ -1,0 +1,440 @@
+{
+ "name": "gateway-confirm-timeout",
+ "description": "kind: shop-v3 (payment: wait for fakepay to confirm each charge)",
+ "incident": {
+  "title": "kind: checkouts failing: payment confirmation timeouts",
+  "service": "shop",
+  "started_at": "2026-12-12T05:49:41+00:00"
+ },
+ "context_pack": {
+  "errors": {
+   "last": "2026-12-12T05:51:10.545425Z",
+   "first": "2026-12-12T05:49:31.634677Z",
+   "lines": 70,
+   "templates": [
+    {
+     "line": 114,
+     "path": "samples/shop/app.py",
+     "count": 70,
+     "symbol": "samples/shop/app.py::place_order",
+     "template": "order_id=%d Checkout failed"
+    }
+   ],
+   "truncated": false,
+   "unmatched": 0,
+   "tracebacks": [
+    {
+     "count": 70,
+     "sample": "2026-12-12 05:49:31 ERROR [checkout] order_id=1001 Checkout failed\nTraceback (most recent call last):\n  File \"/app/app.py\", line 107, in place_order\n    receipt = charge_card(order_id, total, card)\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/app/app.py\", line 93, in charge_card\n    confirm_charge(order_id, timeout)\n  File \"/app/app.py\", line 83, in confirm_charge\n    raise TimeoutError(f\"fakepay did not confirm order {order_id} within {timeout / 10:.1f}s\")\nTimeoutError: fakepay did not confirm order 1001 within 0.2s",
+     "culprit": "samples/shop/app.py::confirm_charge",
+     "message": "fakepay did not confirm order 1001 within 0.2s",
+     "exception": "TimeoutError",
+     "culprit_line": 83
+    }
+   ]
+  },
+  "window": {
+   "end": "2026-12-12T05:51:13.192457Z",
+   "start": "2026-12-12T05:39:41Z"
+  },
+  "release": {
+   "sha": "4730d7bc1a884f2f1f92ebcde50697830a9168f6",
+   "refs": [
+    "shop-v3"
+   ],
+   "time": "2026-12-12T05:49:26+00:00"
+  },
+  "built_at": "2026-12-12T05:51:13.192457Z",
+  "incident": {
+   "id": "ba93e0b2-d0a9-4f41-add6-1178b7ca49d8",
+   "title": "kind: checkouts failing: payment confirmation timeouts",
+   "service": "shop",
+   "started_at": "2026-12-12T05:49:41+00:00"
+  },
+  "suspects": [
+   {
+    "path": "samples/shop/app.py",
+    "rank": 1,
+    "score": 15.648,
+    "symbol": "samples/shop/app.py::charge_card",
+    "commits": [
+     {
+      "sha": "4730d7bc1a884f2f1f92ebcde50697830a9168f6",
+      "time": "2026-12-12T11:16:21+05:30",
+      "lines": [
+       93
+      ],
+      "author": "harshPareek-git",
+      "message": "payment: wait for fakepay to confirm each charge"
+     }
+    ],
+    "reasons": [
+     "on the stack of 70 error line(s): TimeoutError: fakepay did not confirm order 1001 within 0.2s (line 93)",
+     "neighbour confirm_charge raised in 70 error line(s): TimeoutError: fakepay did not confirm order 1001 within 0.2s (line 83)",
+     "neighbour place_order logs 70 error line(s): \"order_id=%d Checkout failed\"",
+     "neighbour place_order on the stack of 70 error line(s): TimeoutError: fakepay did not confirm order 1001 within 0.2s (line 107)"
+    ],
+    "release": "4730d7bc1a884f2f1f92ebcde50697830a9168f6",
+    "end_line": 96,
+    "start_line": 86
+   },
+   {
+    "path": "samples/shop/app.py",
+    "rank": 2,
+    "score": 15.648,
+    "symbol": "samples/shop/app.py::confirm_charge",
+    "commits": [
+     {
+      "sha": "4730d7bc1a884f2f1f92ebcde50697830a9168f6",
+      "time": "2026-12-12T11:16:21+05:30",
+      "lines": [
+       78,
+       79,
+       80,
+       81,
+       82,
+       83
+      ],
+      "author": "harshPareek-git",
+      "message": "payment: wait for fakepay to confirm each charge"
+     }
+    ],
+    "reasons": [
+     "raised in 70 error line(s): TimeoutError: fakepay did not confirm order 1001 within 0.2s (line 83)",
+     "neighbour charge_card on the stack of 70 error line(s): TimeoutError: fakepay did not confirm order 1001 within 0.2s (line 93)"
+    ],
+    "release": "4730d7bc1a884f2f1f92ebcde50697830a9168f6",
+    "end_line": 83,
+    "start_line": 78
+   },
+   {
+    "path": "samples/shop/app.py",
+    "rank": 3,
+    "score": 6.401,
+    "symbol": "samples/shop/app.py::place_order",
+    "commits": [
+     {
+      "sha": "2f630daefeb928fef5e0bdb4f88b4ba330ed34b5",
+      "time": "2026-12-10T01:46:34+05:30",
+      "lines": [
+       91,
+       92,
+       93,
+       94,
+       95,
+       96,
+       97,
+       98,
+       99,
+       100,
+       101,
+       102,
+       103,
+       104,
+       105,
+       106,
+       107
+      ],
+      "author": "harshPareek-git",
+      "message": "RCA-16: sample shop service (v1, working)"
+     }
+    ],
+    "reasons": [
+     "logs 70 error line(s): \"order_id=%d Checkout failed\"",
+     "on the stack of 70 error line(s): TimeoutError: fakepay did not confirm order 1001 within 0.2s (line 107)",
+     "neighbour charge_card on the stack of 70 error line(s): TimeoutError: fakepay did not confirm order 1001 within 0.2s (line 93)",
+     "changed in an earlier release in the lookback window"
+    ],
+    "release": "2f630daefeb928fef5e0bdb4f88b4ba330ed34b5",
+    "end_line": 117,
+    "start_line": 101
+   },
+   {
+    "path": "samples/shop/app.py",
+    "rank": 4,
+    "score": 2.845,
+    "symbol": "samples/shop/app.py::checkout",
+    "commits": [
+     {
+      "sha": "2f630daefeb928fef5e0bdb4f88b4ba330ed34b5",
+      "time": "2026-12-10T01:46:34+05:30",
+      "lines": [
+       125,
+       126,
+       127,
+       128,
+       129,
+       130,
+       131,
+       132,
+       133,
+       134,
+       135,
+       136,
+       137
+      ],
+      "author": "harshPareek-git",
+      "message": "RCA-16: sample shop service (v1, working)"
+     }
+    ],
+    "reasons": [
+     "neighbour place_order logs 70 error line(s): \"order_id=%d Checkout failed\"",
+     "neighbour place_order on the stack of 70 error line(s): TimeoutError: fakepay did not confirm order 1001 within 0.2s (line 107)",
+     "changed in an earlier release in the lookback window"
+    ],
+    "release": "2f630daefeb928fef5e0bdb4f88b4ba330ed34b5",
+    "end_line": 147,
+    "start_line": 135
+   },
+   {
+    "path": "samples/shop/app.py",
+    "rank": 5,
+    "score": 2.845,
+    "symbol": "samples/shop/app.py::release_stock",
+    "commits": [
+     {
+      "sha": "2f630daefeb928fef5e0bdb4f88b4ba330ed34b5",
+      "time": "2026-12-10T01:46:34+05:30",
+      "lines": [
+       69,
+       70,
+       71,
+       72
+      ],
+      "author": "harshPareek-git",
+      "message": "RCA-16: sample shop service (v1, working)"
+     }
+    ],
+    "reasons": [
+     "neighbour place_order logs 70 error line(s): \"order_id=%d Checkout failed\"",
+     "neighbour place_order on the stack of 70 error line(s): TimeoutError: fakepay did not confirm order 1001 within 0.2s (line 107)",
+     "changed in an earlier release in the lookback window"
+    ],
+    "release": "2f630daefeb928fef5e0bdb4f88b4ba330ed34b5",
+    "end_line": 73,
+    "start_line": 70
+   },
+   {
+    "path": "samples/shop/app.py",
+    "rank": 6,
+    "score": 2.845,
+    "symbol": "samples/shop/app.py::reserve_stock",
+    "commits": [
+     {
+      "sha": "2f630daefeb928fef5e0bdb4f88b4ba330ed34b5",
+      "time": "2026-12-10T01:46:34+05:30",
+      "lines": [
+       58,
+       59,
+       60,
+       61,
+       62,
+       63,
+       64,
+       65,
+       66
+      ],
+      "author": "harshPareek-git",
+      "message": "RCA-16: sample shop service (v1, working)"
+     }
+    ],
+    "reasons": [
+     "neighbour place_order logs 70 error line(s): \"order_id=%d Checkout failed\"",
+     "neighbour place_order on the stack of 70 error line(s): TimeoutError: fakepay did not confirm order 1001 within 0.2s (line 107)",
+     "changed in an earlier release in the lookback window"
+    ],
+    "release": "2f630daefeb928fef5e0bdb4f88b4ba330ed34b5",
+    "end_line": 67,
+    "start_line": 59
+   },
+   {
+    "path": "samples/shop/app.py",
+    "rank": 7,
+    "score": 0.711,
+    "symbol": "samples/shop/app.py::PaymentDeclined",
+    "commits": [
+     {
+      "sha": "2f630daefeb928fef5e0bdb4f88b4ba330ed34b5",
+      "time": "2026-12-10T01:46:34+05:30",
+      "lines": [
+       48,
+       49
+      ],
+      "author": "harshPareek-git",
+      "message": "RCA-16: sample shop service (v1, working)"
+     }
+    ],
+    "reasons": [
+     "neighbour charge_card on the stack of 70 error line(s): TimeoutError: fakepay did not confirm order 1001 within 0.2s (line 93)",
+     "changed in an earlier release in the lookback window"
+    ],
+    "release": "2f630daefeb928fef5e0bdb4f88b4ba330ed34b5",
+    "end_line": 50,
+    "start_line": 49
+   }
+  ],
+  "timeline": [
+   {
+    "kind": "deployment",
+    "time": "2026-12-11T09:00:00+00:00",
+    "summary": "deployment recorded (prod): shop-v2 (f590dc1)"
+   },
+   {
+    "kind": "config",
+    "time": "2026-12-11T17:08:41+00:00",
+    "summary": "configmap shop-config: first recorded version"
+   },
+   {
+    "kind": "config",
+    "time": "2026-12-11T17:11:25+00:00",
+    "summary": "configmap shop-config changed: config.toml: -decline_rate = 0.1        # share of cards the fake gateway declines; config.toml: +decline_rate = 0.12       # share of cards the fake gateway declines"
+   },
+   {
+    "kind": "rollout",
+    "time": "2026-12-11T17:12:29+00:00",
+    "summary": "rollout rev 4: v2 (f590dc1) [shop v2 again]"
+   },
+   {
+    "kind": "config",
+    "time": "2026-12-11T17:20:36+00:00",
+    "summary": "configmap shop-config changed: config.toml: -decline_rate = 0.12       # share of cards the fake gateway declines; config.toml: +decline_rate = 0.15       # share of cards the fake gateway declines"
+   },
+   {
+    "kind": "rollout",
+    "time": "2026-12-12T05:48:17+00:00",
+    "summary": "rollout rev 5: v2 -> v1 (f590dc1 -> 2f630da) [shop v1 (reset)]"
+   },
+   {
+    "kind": "config",
+    "time": "2026-12-12T05:48:17+00:00",
+    "summary": "configmap shop-config changed: config.toml: -decline_rate = 0.15       # share of cards the fake gateway declines; config.toml: +decline_rate = 0.1        # share of cards the fake gateway declines"
+   },
+   {
+    "kind": "rollout",
+    "time": "2026-12-12T05:49:14+00:00",
+    "summary": "rollout rev 6: v1 -> v3 (2f630da -> 4730d7b) [shop v3]"
+   },
+   {
+    "kind": "deployment",
+    "time": "2026-12-12T05:49:26+00:00",
+    "summary": "deployment recorded (prod): shop-v3 (4730d7b)"
+   },
+   {
+    "kind": "errors",
+    "time": "2026-12-12T05:49:31.634677+00:00",
+    "summary": "first error: 2026-12-12 05:49:31 ERROR [checkout] order_id=1001 Checkout failed",
+    "minutes_after_last_rollout": 0.1
+   }
+  ],
+  "warnings": [],
+  "changed_without_errors": [
+   "samples/shop/app.py",
+   "samples/shop/app.py::CheckoutRequest",
+   "samples/shop/app.py::OutOfStock",
+   "samples/shop/app.py::health",
+   "samples/shop/app.py::setup_logging",
+   "samples/shop/traffic.py",
+   "samples/shop/traffic.py::main"
+  ]
+ },
+ "expected": {
+  "commit": "4730d7bc1a88",
+  "function": "samples/shop/app.py::confirm_charge",
+  "notes": "Every charge times out waiting for a confirmation the gateway sends later."
+ },
+ "responses": [
+  {
+   "tool": "search_logs",
+   "args": {
+    "limit": 5,
+    "logql": "{service=\"shop\", level=\"ERROR\"}",
+    "minutes_after": 2,
+    "minutes_before": 0
+   },
+   "output": "{\"query\":\"{service=\\\"shop\\\", level=\\\"ERROR\\\"}\",\"start\":\"2026-12-12T05:49:41+00:00\",\"end\":\"2026-12-12T05:51:41+00:00\",\"truncated\":true,\"lines\":[{\"time\":\"2026-12-12T05:49:42.155752+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"ERROR\",\"level\":\"ERROR\",\"logger\":\"checkout\",\"pod\":\"shop-8448469f4d-7xqnf\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v3\"},\"line\":\"2026-12-12 05:49:42 ERROR [checkout] order_id=1009 Checkout failed\\nTraceback (most recent call last):\\n  File \\\"/app/app.py\\\", line 107, in place_order\\n    receipt = charge_card(order_id, total, card)\\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\\n  File \\\"/app/app.py\\\", line 93, in charge_card\\n    confirm_charge(order_id, timeout)\\n  File \\\"/app/app.py\\\", line 83, in confirm_charge\\n    raise TimeoutError(f\\\"fakepay did not confirm order {order_id} within {timeout / 10:.1f}s\\\")\\nTimeoutError: fakepay did not confirm order 1009 within 0.2s\"},{\"time\":\"2026-12-12T05:49:42.373743+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"ERROR\",\"level\":\"ERROR\",\"logger\":\"checkout\",\"pod\":\"shop-8448469f4d-7xqnf\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v3\"},\"line\":\"2026-12-12 05:49:42 ERROR [checkout] order_id=1010 Checkout failed\\nTraceback (most recent call last):\\n  File \\\"/app/app.py\\\", line 107, in place_order\\n    receipt = charge_card(order_id, total, card)\\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\\n  File \\\"/app/app.py\\\", line 93, in charge_card\\n    confirm_charge(order_id, timeout)\\n  File \\\"/app/app.py\\\", line 83, in confirm_charge\\n    raise TimeoutError(f\\\"fakepay did not confirm order {order_id} within {timeout / 10:.1f}s\\\")\\nTimeoutError: fakepay did not confirm order 1010 within 0.2s\"},{\"time\":\"2026-12-12T05:49:44.801746+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"ERROR\",\"level\":\"ERROR\",\"logger\":\"checkout\",\"pod\":\"shop-8448469f4d-7xqnf\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v3\"},\"line\":\"2026-12-12 05:49:44 ERROR [checkout] order_id=1011 Checkout failed\\nTraceback (most recent call last):\\n  File \\\"/app/app.py\\\", line 107, in place_order\\n    receipt = charge_card(order_id, total, card)\\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\\n  File \\\"/app/app.py\\\", line 93, in charge_card\\n    confirm_charge(order_id, timeout)\\n  File \\\"/app/app.py\\\", line 83, in confirm_charge\\n    raise TimeoutError(f\\\"fakepay did not confirm order {order_id} within {timeout / 10:.1f}s\\\")\\nTimeoutError: fakepay did not confirm order 1011 within 0.2s\"},{\"time\":\"2026-12-12T05:49:45.023792+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"ERROR\",\"level\":\"ERROR\",\"logger\":\"checkout\",\"pod\":\"shop-8448469f4d-7xqnf\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v3\"},\"line\":\"2026-12-12 05:49:45 ERROR [checkout] order_id=1012 Checkout failed\\nTraceback (most recent call last):\\n  File \\\"/app/app.py\\\", line 107, in place_order\\n    receipt = charge_card(order_id, total, card)\\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\\n  File \\\"/app/app.py\\\", line 93, in charge_card\\n    confirm_charge(order_id, timeout)\\n  File \\\"/app/app.py\\\", line 83, in confirm_charge\\n    raise TimeoutError(f\\\"fakepay did not confirm order {order_id} within {timeout / 10:.1f}s\\\")\\nTimeoutError: fakepay did not confirm order 1012 within 0.2s\"},{\"time\":\"2026-12-12T05:49:47.435675+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"ERROR\",\"level\":\"ERROR\",\"logger\":\"checkout\",\"pod\":\"shop-8448469f4d-7xqnf\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v3\"},\"line\":\"2026-12-12 05:49:47 ERROR [checkout] order_id=1013 Checkout failed\\nTraceback (most recent call last):\\n  File \\\"/app/app.py\\\", line 107, in place_order\\n    receipt = charge_card(order_id, total, card)\\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\\n  File \\\"/app/app.py\\\", line 93, in charge_card\\n    confirm_charge(order_id, timeout)\\n  File \\\"/app/app.py\\\", line 83, in confirm_charge\\n    raise TimeoutError(f\\\"fakepay did not confirm order {order_id} within {timeout / 10:.1f}s\\\")\\nTimeoutError: fakepay did not confirm order 1013 within 0.2s\"}]}",
+   "is_error": false
+  },
+  {
+   "tool": "search_logs",
+   "args": {
+    "limit": 40,
+    "logql": "{service=\"shop\"}",
+    "minutes_after": 2,
+    "minutes_before": 0
+   },
+   "output": "{\"query\":\"{service=\\\"shop\\\"}\",\"start\":\"2026-12-12T05:49:41+00:00\",\"end\":\"2026-12-12T05:51:41+00:00\",\"truncated\":true,\"lines\":[{\"time\":\"2026-12-12T05:49:41.533460+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"INFO\",\"level\":\"INFO\",\"logger\":\"uvicorn.access\",\"pod\":\"shop-8448469f4d-cffd2\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v3\"},\"line\":\"2026-12-12 05:49:41 INFO  [uvicorn.access] 10.244.0.1:38770 - \\\"GET /health HTTP/1.1\\\" 200\"},{\"time\":\"2026-12-12T05:49:41.951276+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"INFO\",\"level\":\"INFO\",\"logger\":\"checkout\",\"pod\":\"shop-8448469f4d-7xqnf\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v3\"},\"line\":\"2026-12-12 05:49:41 INFO  [checkout] order_id=1009 Checkout started items={'tshirt': 3} total=60.00\"},{\"time\":\"2026-12-12T05:49:41.951386+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"INFO\",\"level\":\"INFO\",\"logger\":\"inventory\",\"pod\":\"shop-8448469f4d-7xqnf\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v3\"},\"line\":\"2026-12-12 05:49:41 INFO  [inventory] order_id=1009 Reserved {'tshirt': 3} for 300s\"},{\"time\":\"2026-12-12T05:49:41.951397+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"INFO\",\"level\":\"INFO\",\"logger\":\"payment\",\"pod\":\"shop-8448469f4d-7xqnf\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v3\"},\"line\":\"2026-12-12 05:49:41 INFO  [payment] order_id=1009 Charging 60.00 USD via fakepay (timeout 2.0s)\"},{\"time\":\"2026-12-12T05:49:42.154276+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"INFO\",\"level\":\"INFO\",\"logger\":\"inventory\",\"pod\":\"shop-8448469f4d-7xqnf\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v3\"},\"line\":\"2026-12-12 05:49:42 INFO  [inventory] order_id=1009 Released reservation {'tshirt': 3}\"},{\"time\":\"2026-12-12T05:49:42.155752+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"ERROR\",\"level\":\"ERROR\",\"logger\":\"checkout\",\"pod\":\"shop-8448469f4d-7xqnf\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v3\"},\"line\":\"2026-12-12 05:49:42 ERROR [checkout] order_id=1009 Checkout failed\\nTraceback (most recent call last):\\n  File \\\"/app/app.py\\\", line 107, in place_order\\n    receipt = charge_card(order_id, total, card)\\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\\n  File \\\"/app/app.py\\\", line 93, in charge_card\\n    confirm_charge(order_id, timeout)\\n  File \\\"/app/app.py\\\", line 83, in confirm_charge\\n    raise TimeoutError(f\\\"fakepay did not confirm order {order_id} within {timeout / 10:.1f}s\\\")\\nTimeoutError: fakepay did not confirm order 1009 within 0.2s\"},{\"time\":\"2026-12-12T05:49:42.157090+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"INFO\",\"level\":\"INFO\",\"logger\":\"uvicorn.access\",\"pod\":\"shop-8448469f4d-7xqnf\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v3\"},\"line\":\"2026-12-12 05:49:42 INFO  [uvicorn.access] 127.0.0.1:54186 - \\\"POST /checkout HTTP/1.1\\\" 500\"},{\"time\":\"2026-12-12T05:49:42.164475+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"INFO\",\"level\":\"INFO\",\"logger\":\"checkout\",\"pod\":\"shop-8448469f4d-7xqnf\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v3\"},\"line\":\"2026-12-12 05:49:42 INFO  [checkout] order_id=1010 Checkout started items={'tshirt': 2, 'mug': 1} total=52.00\"},{\"time\":\"2026-12-12T05:49:42.164505+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"INFO\",\"level\":\"INFO\",\"logger\":\"inventory\",\"pod\":\"shop-8448469f4d-7xqnf\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v3\"},\"line\":\"2026-12-12 05:49:42 INFO  [inventory] order_id=1010 Reserved {'tshirt': 2, 'mug': 1} for 300s\"},{\"time\":\"2026-12-12T05:49:42.164558+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"INFO\",\"level\":\"INFO\",\"logger\":\"payment\",\"pod\":\"shop-8448469f4d-7xqnf\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v3\"},\"line\":\"2026-12-12 05:49:42 INFO  [payment] order_id=1010 Charging 52.00 USD via fakepay (timeout 2.0s)\"},{\"time\":\"2026-12-12T05:49:42.373185+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"INFO\",\"level\":\"INFO\",\"logger\":\"inventory\",\"pod\":\"shop-8448469f4d-7xqnf\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v3\"},\"line\":\"2026-12-12 05:49:42 INFO  [inventory] order_id=1010 Released reservation {'tshirt': 2, 'mug': 1}\"},{\"time\":\"2026-12-12T05:49:42.373743+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"ERROR\",\"level\":\"ERROR\",\"logger\":\"checkout\",\"pod\":\"shop-8448469f4d-7xqnf\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v3\"},\"line\":\"2026-12-12 05:49:42 ERROR [checkout] order_id=1010 Checkout failed\\nTraceback (most recent call last):\\n  File \\\"/app/app.py\\\", line 107, in place_order\\n    receipt = charge_card(order_id, total, card)\\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\\n  File \\\"/app/app.py\\\", line 93, in charge_card\\n    confirm_charge(order_id, timeout)\\n  File \\\"/app/app.py\\\", line 83, in confirm_charge\\n    raise TimeoutError(f\\\"fakepay did not confirm order {order_id} within {timeout / 10:.1f}s\\\")\\nTimeoutError: fakepay did not confirm order 1010 within 0.2s\"},{\"time\":\"2026-12-12T05:49:42.374670+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"INFO\",\"level\":\"INFO\",\"logger\":\"uvicorn.access\",\"pod\":\"shop-8448469f4d-7xqnf\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v3\"},\"line\":\"2026-12-12 05:49:42 INFO  [uvicorn.access] 127.0.0.1:54186 - \\\"POST /checkout HTTP/1.1\\\" 500\"},{\"time\":\"2026-12-12T05:49:44.590199+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"INFO\",\"level\":\"INFO\",\"logger\":\"checkout\",\"pod\":\"shop-8448469f4d-7xqnf\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v3\"},\"line\":\"2026-12-12 05:49:44 INFO  [checkout] order_id=1011 Checkout started items={'sticker': 1} total=2.50\"},{\"time\":\"2026-12-12T05:49:44.590264+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"INFO\",\"level\":\"INFO\",\"logger\":\"inventory\",\"pod\":\"shop-8448469f4d-7xqnf\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v3\"},\"line\":\"2026-12-12 05:49:44 INFO  [inventory] order_id=1011 Reserved {'sticker': 1} for 300s\"},{\"time\":\"2026-12-12T05:49:44.590268+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"INFO\",\"level\":\"INFO\",\"logger\":\"payment\",\"pod\":\"shop-8448469f4d-7xqnf\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v3\"},\"line\":\"2026-12-12 05:49:44 INFO  [payment] order_id=1011 Charging 2.50 USD via fakepay (timeout 2.0s)\"},{\"time\":\"2026-12-12T05:49:44.800612+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"INFO\",\"level\":\"INFO\",\"logger\":\"inventory\",\"pod\":\"shop-8448469f4d-7xqnf\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v3\"},\"line\":\"2026-12-12 05:49:44 INFO  [inventory] order_id=1011 Released reservation {'sticker': 1}\"},{\"time\":\"2026-12-12T05:49:44.801746+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"ERROR\",\"level\":\"ERROR\",\"logger\":\"checkout\",\"pod\":\"shop-8448469f4d-7xqnf\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v3\"},\"line\":\"2026-12-12 05:49:44 ERROR [checkout] order_id=1011 Checkout failed\\nTraceback (most recent call last):\\n  File \\\"/app/app.py\\\", line 107, in place_order\\n    receipt = charge_card(order_id, total, card)\\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\\n  File \\\"/app/app.py\\\", line 93, in charge_card\\n    confirm_charge(order_id, timeout)\\n  File \\\"/app/app.py\\\", line 83, in confirm_charge\\n    raise TimeoutError(f\\\"fakepay did not confirm order {order_id} within {timeout / 10:.1f}s\\\")\\nTimeoutError: fakepay did not confirm order 1011 within 0.2s\"},{\"time\":\"2026-12-12T05:49:44.802668+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"INFO\",\"level\":\"INFO\",\"logger\":\"uvicorn.access\",\"pod\":\"shop-8448469f4d-7xqnf\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v3\"},\"line\":\"2026-12-12 05:49:44 INFO  [uvicorn.access] 127.0.0.1:54192 - \\\"POST /checkout HTTP/1.1\\\" 500\"},{\"time\":\"2026-12-12T05:49:44.811743+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"INFO\",\"level\":\"INFO\",\"logger\":\"checkout\",\"pod\":\"shop-8448469f4d-7xqnf\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v3\"},\"line\":\"2026-12-12 05:49:44 INFO  [checkout] order_id=1012 Checkout started items={'hoodie': 2} total=90.00\"},{\"time\":\"2026-12-12T05:49:44.811777+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"INFO\",\"level\n... [truncated: 7691 more characters; narrow the query]",
+   "is_error": false
+  },
+  {
+   "tool": "rollout_history",
+   "args": {
+    "deployment": null
+   },
+   "output": "{\"deployment\":\"shop\",\"revisions\":[{\"revision\":4,\"tags\":[\"v2\"],\"images\":{\"shop\":\"rca-shop:v2\"},\"created_at\":\"2026-12-11T17:12:29+00:00\",\"replicas\":0,\"ready_replicas\":0,\"change_cause\":\"shop v2 again\",\"current\":false,\"configmaps\":[\"shop-config\"]},{\"revision\":6,\"tags\":[\"v3\"],\"images\":{\"shop\":\"rca-shop:v3\"},\"created_at\":\"2026-12-12T05:49:14+00:00\",\"replicas\":0,\"ready_replicas\":0,\"change_cause\":\"shop v3\",\"current\":false,\"configmaps\":[\"shop-config\"]},{\"revision\":8,\"tags\":[\"v4\"],\"images\":{\"shop\":\"rca-shop:v4\"},\"created_at\":\"2026-12-12T05:52:12+00:00\",\"replicas\":0,\"ready_replicas\":0,\"change_cause\":\"shop v4\",\"current\":false,\"configmaps\":[\"shop-config\"]},{\"revision\":10,\"tags\":[\"v5\"],\"images\":{\"shop\":\"rca-shop:v5\"},\"created_at\":\"2026-12-12T05:55:04+00:00\",\"replicas\":0,\"ready_replicas\":0,\"change_cause\":\"shop v5\",\"current\":false,\"configmaps\":[\"shop-config\"]},{\"revision\":12,\"tags\":[\"v6\"],\"images\":{\"shop\":\"rca-shop:v6\"},\"created_at\":\"2026-12-12T05:57:46+00:00\",\"replicas\":0,\"ready_replicas\":0,\"change_cause\":\"shop v6\",\"current\":false,\"configmaps\":[\"shop-config\"]},{\"revision\":14,\"tags\":[\"v7\"],\"images\":{\"shop\":\"rca-shop:v7\"},\"created_at\":\"2026-12-12T06:00:34+00:00\",\"replicas\":0,\"ready_replicas\":0,\"change_cause\":\"shop v7\",\"current\":false,\"configmaps\":[\"shop-config\"]},{\"revision\":16,\"tags\":[\"v8\"],\"images\":{\"shop\":\"rca-shop:v8\"},\"created_at\":\"2026-12-12T06:03:21+00:00\",\"replicas\":0,\"ready_replicas\":0,\"change_cause\":\"shop v8\",\"current\":false,\"configmaps\":[\"shop-config\"]},{\"revision\":18,\"tags\":[\"v9\"],\"images\":{\"shop\":\"rca-shop:v9\"},\"created_at\":\"2026-12-12T06:06:09+00:00\",\"replicas\":0,\"ready_replicas\":0,\"change_cause\":\"shop v9\",\"current\":false,\"configmaps\":[\"shop-config\"]},{\"revision\":20,\"tags\":[\"v10\"],\"images\":{\"shop\":\"rca-shop:v10\"},\"created_at\":\"2026-12-12T06:09:04+00:00\",\"replicas\":0,\"ready_replicas\":0,\"change_cause\":\"shop v10\",\"current\":false,\"configmaps\":[\"shop-config\"]},{\"revision\":22,\"tags\":[\"v11\"],\"images\":{\"shop\":\"rca-shop:v11\"},\"created_at\":\"2026-12-12T06:11:49+00:00\",\"replicas\":0,\"ready_replicas\":0,\"change_cause\":\"shop v11\",\"current\":false,\"configmaps\":[\"shop-config\"]},{\"revision\":23,\"tags\":[\"v1\"],\"images\":{\"shop\":\"rca-shop:v1\"},\"created_at\":\"2026-12-11T17:08:41+00:00\",\"replicas\":2,\"ready_replicas\":2,\"change_cause\":\"shop v1 (reset)\",\"current\":true,\"configmaps\":[\"shop-config\"]}]}",
+   "is_error": false
+  },
+  {
+   "tool": "k8s_events",
+   "args": {
+    "involved": null,
+    "minutes_after": 30,
+    "warnings_only": false,
+    "minutes_before": 60
+   },
+   "output": "{\"start\":\"2026-12-12T04:49:41+00:00\",\"end\":\"2026-12-12T06:19:41+00:00\",\"count\":295,\"events\":[{\"time\":\"2026-12-12T06:13:41+00:00\",\"type\":\"Normal\",\"reason\":\"Killing\",\"object\":\"Pod/shop-7b5c56fdbf-ssbdb\",\"message\":\"Stopping container shop\",\"count\":1},{\"time\":\"2026-12-12T06:13:41+00:00\",\"type\":\"Normal\",\"reason\":\"SuccessfulDelete\",\"object\":\"ReplicaSet/shop-7b5c56fdbf\",\"message\":\"Deleted pod: shop-7b5c56fdbf-ssbdb\",\"count\":1},{\"time\":\"2026-12-12T06:13:40.180946+00:00\",\"type\":\"Normal\",\"reason\":\"Scheduled\",\"object\":\"Pod/shop-58c5bcdffd-znxv9\",\"message\":\"Successfully assigned shop/shop-58c5bcdffd-znxv9 to rca-control-plane\",\"count\":1},{\"time\":\"2026-12-12T06:13:40+00:00\",\"type\":\"Normal\",\"reason\":\"Pulled\",\"object\":\"Pod/shop-58c5bcdffd-znxv9\",\"message\":\"Container image \\\"rca-shop:v1\\\" already present on machine and can be accessed by the pod\",\"count\":1},{\"time\":\"2026-12-12T06:13:40+00:00\",\"type\":\"Normal\",\"reason\":\"Created\",\"object\":\"Pod/shop-58c5bcdffd-znxv9\",\"message\":\"Container created\",\"count\":1},{\"time\":\"2026-12-12T06:13:40+00:00\",\"type\":\"Normal\",\"reason\":\"Started\",\"object\":\"Pod/shop-58c5bcdffd-znxv9\",\"message\":\"Container started\",\"count\":1},{\"time\":\"2026-12-12T06:13:40+00:00\",\"type\":\"Warning\",\"reason\":\"Unhealthy\",\"object\":\"Pod/shop-58c5bcdffd-znxv9\",\"message\":\"Readiness probe failed: Get \\\"http://10.244.0.59:8000/health\\\": dial tcp 10.244.0.59:8000: connect: connection refused\",\"count\":1},{\"time\":\"2026-12-12T06:13:40+00:00\",\"type\":\"Normal\",\"reason\":\"Killing\",\"object\":\"Pod/shop-7b5c56fdbf-b2x9n\",\"message\":\"Stopping container shop\",\"count\":1},{\"time\":\"2026-12-12T06:13:40+00:00\",\"type\":\"Normal\",\"reason\":\"SuccessfulDelete\",\"object\":\"ReplicaSet/shop-7b5c56fdbf\",\"message\":\"Deleted pod: shop-7b5c56fdbf-b2x9n\",\"count\":1},{\"time\":\"2026-12-12T06:13:39+00:00\",\"type\":\"Normal\",\"reason\":\"Pulled\",\"object\":\"Pod/shop-58c5bcdffd-xpqct\",\"message\":\"Container image \\\"rca-shop:v1\\\" already present on machine and can be accessed by the pod\",\"count\":1},{\"time\":\"2026-12-12T06:13:39+00:00\",\"type\":\"Normal\",\"reason\":\"Created\",\"object\":\"Pod/shop-58c5bcdffd-xpqct\",\"message\":\"Container created\",\"count\":1},{\"time\":\"2026-12-12T06:13:39+00:00\",\"type\":\"Normal\",\"reason\":\"Started\",\"object\":\"Pod/shop-58c5bcdffd-xpqct\",\"message\":\"Container started\",\"count\":1},{\"time\":\"2026-12-12T06:13:39+00:00\",\"type\":\"Warning\",\"reason\":\"Unhealthy\",\"object\":\"Pod/shop-58c5bcdffd-xpqct\",\"message\":\"Readiness probe failed: Get \\\"http://10.244.0.58:8000/health\\\": dial tcp 10.244.0.58:8000: connect: connection refused\",\"count\":1},{\"time\":\"2026-12-12T06:13:38.626103+00:00\",\"type\":\"Normal\",\"reason\":\"Scheduled\",\"object\":\"Pod/shop-58c5bcdffd-xpqct\",\"message\":\"Successfully assigned shop/shop-58c5bcdffd-xpqct to rca-control-plane\",\"count\":1},{\"time\":\"2026-12-12T06:13:38+00:00\",\"type\":\"Normal\",\"reason\":\"SuccessfulCreate\",\"object\":\"ReplicaSet/shop-58c5bcdffd\",\"message\":\"(combined from similar events): Created pod: shop-58c5bcdffd-xpqct\",\"count\":10},{\"time\":\"2026-12-12T06:13:38+00:00\",\"type\":\"Normal\",\"reason\":\"ScalingReplicaSet\",\"object\":\"Deployment/shop\",\"message\":\"Scaled up replica set shop-58c5bcdffd from 0 to 1\",\"count\":9},{\"time\":\"2026-12-12T06:11:51+00:00\",\"type\":\"Normal\",\"reason\":\"Killing\",\"object\":\"Pod/shop-58c5bcdffd-kgtk8\",\"message\":\"Stopping container shop\",\"count\":1},{\"time\":\"2026-12-12T06:11:51+00:00\",\"type\":\"Normal\",\"reason\":\"Pulled\",\"object\":\"Pod/shop-7b5c56fdbf-b2x9n\",\"message\":\"Container image \\\"rca-shop:v11\\\" already present on machine and can be accessed by the pod\",\"count\":1},{\"time\":\"2026-12-12T06:11:51+00:00\",\"type\":\"Normal\",\"reason\":\"Created\",\"object\":\"Pod/shop-7b5c56fdbf-b2x9n\",\"message\":\"Container created\",\"count\":1},{\"time\":\"2026-12-12T06:11:51+00:00\",\"type\":\"Normal\",\"reason\":\"Started\",\"object\":\"Pod/shop-7b5c56fdbf-b2x9n\",\"message\":\"Container started\",\"count\":1},{\"time\":\"2026-12-12T06:11:51+00:00\",\"type\":\"Warning\",\"reason\":\"Unhealthy\",\"object\":\"Pod/shop-7b5c56fdbf-b2x9n\",\"message\":\"Readiness probe failed: Get \\\"http://10.244.0.57:8000/health\\\": dial tcp 10.244.0.57:8000: connect: connection refused\",\"count\":1},{\"time\":\"2026-12-12T06:11:50.678084+00:00\",\"type\":\"Normal\",\"reason\":\"Scheduled\",\"object\":\"Pod/shop-7b5c56fdbf-b2x9n\",\"message\":\"Successfully assigned shop/shop-7b5c56fdbf-b2x9n to rca-control-plane\",\"count\":1},{\"time\":\"2026-12-12T06:11:50+00:00\",\"type\":\"Normal\",\"reason\":\"Killing\",\"object\":\"Pod/shop-58c5bcdffd-l2xr7\",\"message\":\"Stopping container shop\",\"count\":1},{\"time\":\"2026-12-12T06:11:50+00:00\",\"type\":\"Normal\",\"reason\":\"Created\",\"object\":\"Pod/shop-7b5c56fdbf-ssbdb\",\"message\":\"Container created\",\"count\":1},{\"time\":\"2026-12-12T06:11:50+00:00\",\"type\":\"Normal\",\"reason\":\"Started\",\"object\":\"Pod/shop-7b5c56fdbf-ssbdb\",\"message\":\"Container started\",\"count\":1},{\"time\":\"2026-12-12T06:11:50+00:00\",\"type\":\"Warning\",\"reason\":\"Unhealthy\",\"object\":\"Pod/shop-7b5c56fdbf-ssbdb\",\"message\":\"Readiness probe failed: Get \\\"http://10.244.0.56:8000/health\\\": dial tcp 10.244.0.56:8000: connect: connection refused\",\"count\":1},{\"time\":\"2026-12-12T06:11:50+00:00\",\"type\":\"Normal\",\"reason\":\"SuccessfulCreate\",\"object\":\"ReplicaSet/shop-7b5c56fdbf\",\"message\":\"Created pod: shop-7b5c56fdbf-b2x9n\",\"count\":1},{\"time\":\"2026-12-12T06:11:49.578409+00:00\",\"type\":\"Normal\",\"reason\":\"Scheduled\",\"object\":\"Pod/shop-7b5c56fdbf-ssbdb\",\"message\":\"Successfully assigned shop/shop-7b5c56fdbf-ssbdb to rca-control-plane\",\"count\":1},{\"time\":\"2026-12-12T06:11:49+00:00\",\"type\":\"Normal\",\"reason\":\"Pulled\",\"object\":\"Pod/shop-7b5c56fdbf-ssbdb\",\"message\":\"Container image \\\"rca-shop:v11\\\" already present on machine and can be accessed by the pod\",\"count\":1},{\"time\":\"2026-12-12T06:11:49+00:00\",\"type\":\"Normal\",\"reason\":\"SuccessfulCreate\",\"object\":\"ReplicaSet/shop-7b5c56fdbf\",\"message\":\"Created pod: shop-7b5c56fdbf-ssbdb\",\"count\":1},{\"time\":\"2026-12-12T06:11:05+00:00\",\"type\":\"Normal\",\"reason\":\"Started\",\"object\":\"Pod/shop-58c5bcdffd-kgtk8\",\"message\":\"Container started\",\"count\":1},{\"time\":\"2026-12-12T06:11:05+00:00\",\"type\":\"Warning\",\"reason\":\"Unhealthy\",\"object\":\"Pod/shop-58c5bcdffd-kgtk8\",\"message\":\"Readiness probe failed: Get \\\"http://10.244.0.55:8000/health\\\": dial tcp 10.244.0.55:8000: connect: connection refused\",\"count\":1},{\"time\":\"2026-12-12T06:11:05+00:00\",\"type\":\"Normal\",\"reason\":\"Killing\",\"object\":\"Pod/shop-858bccfc6-b6z2f\",\"message\":\"Stopping container shop\",\"count\":1},{\"time\":\"2026-12-12T06:11:05+00:00\",\"type\":\"Normal\",\"reason\":\"SuccessfulDelete\",\"object\":\"ReplicaSet/shop-858bccfc6\",\"message\":\"Deleted pod: shop-858bccfc6-b6z2f\",\"count\":1},{\"time\":\"2026-12-12T06:11:04.540654+00:00\",\"type\":\"Normal\",\"reason\":\"Scheduled\",\"object\":\"Pod/shop-58c5bcdffd-kgtk8\",\"message\":\"Successfully assigned shop/shop-58c5bcdffd-kgtk8 to rca-control-plane\",\"count\":1},{\"time\":\"2026-12-12T06:11:04+00:00\",\"type\":\"Normal\",\"reason\":\"Pulled\",\"object\":\"Pod/shop-58c5bcdffd-kgtk8\",\"message\":\"Container image \\\"rca-shop:v1\\\" already present on machine and can be accessed by the pod\",\"count\":1},{\"time\":\"2026-12-12T06:11:04+00:00\",\"type\":\"Normal\",\"reason\":\"Created\",\"object\":\"Pod/shop-58c5bcdffd-kgtk8\",\"message\":\"Container created\",\"count\":1},{\"time\":\"2026-12-12T06:11:04+00:00\",\"type\":\"Normal\",\"reason\":\"Killing\",\"object\":\"Pod/shop-858bccfc6-6dncq\",\"message\":\"Stopping container shop\",\"count\":1},{\"time\":\"2026-12-12T06:11:04+00:00\",\"type\":\"Normal\",\"reason\":\"SuccessfulDelete\",\"object\":\"ReplicaSet/shop-858bccfc6\",\"message\":\"Deleted pod: shop-858bccfc6-6dncq\",\"count\":1},{\"time\":\"2026-12-12T06:10:59+00:00\",\"type\":\"Warning\",\"reason\":\"Unhealthy\",\"object\":\"Pod/shop-58c5bcdffd-l2xr7\",\"message\":\"Readiness probe failed: Get \\\"http://10.244.0.54:8000/health\\\": dial tcp 10.244.0.54:8000: connect: connection refused\",\"count\":2},{\"time\":\"2026-12-12T06:10:58.369304+00:00\",\"type\":\"Normal\",\"reason\":\"Scheduled\",\"object\":\"Pod/shop-58c5bcdffd-l2xr7\",\"message\":\"Successfully assigned shop/shop-58c5bcdffd-l2xr7 to rca-control-plane\",\"count\":1},{\"time\":\"2026-12-12T06:10:58+00:00\",\"type\":\"Normal\",\"reason\":\"Pulled\",\"object\":\"Pod/shop-58c5bcdffd-l2xr7\",\"message\":\"Container image \\\"rca-shop:v1\\\" already present o\n... [truncated: 1500 more characters; narrow the query]",
+   "is_error": false
+  },
+  {
+   "tool": "changes_between",
+   "args": {
+    "to_release": null,
+    "from_release": "shop-v2"
+   },
+   "output": "{\"from_release\":\"shop-v2\",\"to_release\":\"4730d7bc1a884f2f1f92ebcde50697830a9168f6\",\"commits\":[{\"sha\":\"4730d7bc1a884f2f1f92ebcde50697830a9168f6\",\"author\":\"harshPareek-git\",\"time\":\"2026-12-12T11:16:21+05:30\",\"subject\":\"payment: wait for fakepay to confirm each charge\",\"files\":[\"samples/shop/app.py\"]}],\"commits_truncated\":false,\"symbols\":{\"from_release\":\"f590dc1c34b7a64b8b0fd531712c60eea5af07ea\",\"to_release\":\"4730d7bc1a884f2f1f92ebcde50697830a9168f6\",\"items\":[{\"change\":\"modified\",\"symbol\":{\"qualname\":\"samples/shop/app.py\",\"kind\":\"file\",\"repo\":\"shop\",\"path\":\"samples/shop/app.py\",\"start_line\":1,\"end_line\":147}},{\"change\":\"added\",\"symbol\":{\"qualname\":\"samples/shop/app.py::confirm_charge\",\"kind\":\"function\",\"repo\":\"shop\",\"path\":\"samples/shop/app.py\",\"start_line\":78,\"end_line\":83}},{\"change\":\"modified\",\"symbol\":{\"qualname\":\"samples/shop/app.py::charge_card\",\"kind\":\"function\",\"repo\":\"shop\",\"path\":\"samples/shop/app.py\",\"start_line\":86,\"end_line\":96}}],\"truncated\":false}}",
+   "is_error": false
+  },
+  {
+   "tool": "find_log_source",
+   "args": {
+    "log_line": "2026-12-12 05:49:42 ERROR [checkout] order_id=1009 Checkout failed\nTraceback (most recent call last):\n  File \"/app/app.py\", line 107, in place_order\n    receipt = charge_card(order_id, total, card)\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/app/app.py\", line 93, in charge_card\n    con"
+   },
+   "output": "{\"release\":\"4730d7bc1a884f2f1f92ebcde50697830a9168f6\",\"log_statement\":{\"function\":\"samples/shop/app.py::place_order\",\"path\":\"samples/shop/app.py\",\"line\":114,\"template\":\"order_id=%d Checkout failed\",\"level\":\"ERROR\",\"ambiguous\":false},\"tracebacks\":[{\"exception\":\"TimeoutError\",\"message\":\"fakepay did not confirm order 1009 within 0.2s\",\"culprit\":{\"function\":\"samples/shop/app.py::confirm_charge\",\"path\":\"samples/shop/app.py\",\"line\":83},\"frames\":[{\"function\":\"samples/shop/app.py::place_order\",\"path\":\"samples/shop/app.py\",\"line\":107,\"external\":false},{\"function\":\"samples/shop/app.py::charge_card\",\"path\":\"samples/shop/app.py\",\"line\":93,\"external\":false},{\"function\":\"samples/shop/app.py::confirm_charge\",\"path\":\"samples/shop/app.py\",\"line\":83,\"external\":false}]}]}",
+   "is_error": false
+  },
+  {
+   "tool": "service_health",
+   "args": {
+    "service": null,
+    "minutes_after": 30,
+    "minutes_before": 60
+   },
+   "output": "{\"service\":\"shop\",\"start\":\"2026-12-12T04:49:41+00:00\",\"end\":\"2026-12-12T06:19:41+00:00\",\"step_seconds\":5.0,\"request_rate_per_s\":{\"latest\":0.0396858743497399,\"max\":0.10917030567685589,\"mean\":0.09805814750466296,\"points\":[[\"04:49:41\",0.1091],[\"04:52:36\",0.0909],[\"04:55:31\",0.0909],[\"04:58:26\",0.1091],[\"05:01:21\",0.1091],[\"05:04:21\",0.1091],[\"05:07:16\",0.1091],[\"05:10:11\",0.1091],[\"05:13:06\",0.0909],[\"05:16:01\",0.0909],[\"05:19:01\",0.0909],[\"05:21:56\",0.0909],[\"05:24:51\",0.0909],[\"05:27:46\",0.0909],[\"05:30:41\",0.1091],[\"05:33:41\",0.0909],[\"05:36:36\",0.1091],[\"05:39:31\",0.1091],[\"05:42:26\",0.0909],[\"05:45:21\",0.0909],[\"05:48:21\",0.1091],[\"05:51:16\",0.0909],[\"05:54:11\",0.0909],[\"05:57:06\",0.1091],[\"06:00:01\",0.1091],[\"06:03:01\",0.1091],[\"06:05:56\",0.1091],[\"06:08:51\",0.0909],[\"06:11:46\",0.0909],[\"06:17:36\",0.0397]]},\"error_pct_5xx\":{\"latest\":0.0,\"max\":0.0,\"mean\":0.0,\"points\":[[\"04:49:41\",0.0],[\"04:52:36\",0.0],[\"04:55:31\",0.0],[\"04:58:26\",0.0],[\"05:01:21\",0.0],[\"05:04:21\",0.0],[\"05:07:16\",0.0],[\"05:10:11\",0.0],[\"05:13:06\",0.0],[\"05:16:01\",0.0],[\"05:19:01\",0.0],[\"05:21:56\",0.0],[\"05:24:51\",0.0],[\"05:27:46\",0.0],[\"05:30:41\",0.0],[\"05:33:41\",0.0],[\"05:36:36\",0.0],[\"05:39:31\",0.0],[\"05:42:26\",0.0],[\"05:45:21\",0.0],[\"05:48:21\",0.0],[\"05:51:16\",0.0],[\"05:54:11\",0.0],[\"05:57:06\",0.0],[\"06:00:01\",0.0],[\"06:03:01\",0.0],[\"06:05:56\",0.0],[\"06:08:51\",0.0],[\"06:11:46\",0.0],[\"06:17:36\",0.0]]},\"p99_seconds\":{\"latest\":0.0049499999999999995,\"max\":0.02425,\"mean\":0.006743158143939394,\"points\":[[\"04:49:41\",0.005],[\"04:52:36\",0.005],[\"04:55:31\",0.005],[\"04:58:26\",0.005],[\"05:01:21\",0.0097],[\"05:04:21\",0.005],[\"05:07:16\",0.0049],[\"05:10:11\",0.0241],[\"05:13:06\",0.005],[\"05:16:01\",0.005],[\"05:19:01\",0.005],[\"05:21:56\",0.005],[\"05:24:51\",0.0097],[\"05:27:46\",0.005],[\"05:30:41\",0.0097],[\"05:33:41\",0.005],[\"05:36:36\",0.005],[\"05:39:31\",0.005],[\"05:42:26\",0.005],[\"05:45:21\",0.005],[\"05:48:21\",0.0097],[\"05:51:16\",0.0097],[\"05:54:11\",0.005],[\"05:57:06\",0.005],[\"06:00:01\",0.005],[\"06:03:01\",0.005],[\"06:05:56\",0.005],[\"06:08:51\",0.005],[\"06:11:46\",0.005],[\"06:17:36\",0.0049]]}}",
+   "is_error": false
+  },
+  {
+   "tool": "blame",
+   "args": {
+    "path": "samples/shop/app.py",
+    "release": null,
+    "end_line": 86,
+    "start_line": 80
+   },
+   "output": "{\"release\":\"4730d7bc1a884f2f1f92ebcde50697830a9168f6\",\"path\":\"samples/shop/app.py\",\"lines\":[{\"line\":80,\"sha\":\"4730d7bc1a88\",\"code\":\"    deadline = time.monotonic() + timeout / 10  # poll for a tenth of the gateway timeout\"},{\"line\":81,\"sha\":\"4730d7bc1a88\",\"code\":\"    while time.monotonic() < deadline:\"},{\"line\":82,\"sha\":\"4730d7bc1a88\",\"code\":\"        time.sleep(0.05)\"},{\"line\":83,\"sha\":\"4730d7bc1a88\",\"code\":\"    raise TimeoutError(f\\\"fakepay did not confirm order {order_id} within {timeout / 10:.1f}s\\\")\"},{\"line\":84,\"sha\":\"4730d7bc1a88\",\"code\":\"\"},{\"line\":85,\"sha\":\"4730d7bc1a88\",\"code\":\"\"},{\"line\":86,\"sha\":\"2f630daefeb9\",\"code\":\"def charge_card(order_id: int, amount: float, card: str) -> str:\"}],\"commits\":{\"4730d7bc1a88\":{\"author\":\"harshPareek-git\",\"summary\":\"payment: wait for fakepay to confirm each charge\",\"time\":\"2026-12-12T05:46:21+00:00\"},\"2f630daefeb9\":{\"author\":\"harshPareek-git\",\"summary\":\"RCA-16: sample shop service (v1, working)\",\"time\":\"2026-12-09T20:16:34+00:00\"}}}",
+   "is_error": false
+  },
+  {
+   "tool": "get_symbol",
+   "args": {
+    "path": null,
+    "symbol": "samples/shop/app.py::confirm_charge",
+    "release": null,
+    "end_line": null,
+    "start_line": 1
+   },
+   "output": "{\"release\":\"4730d7bc1a884f2f1f92ebcde50697830a9168f6\",\"path\":\"samples/shop/app.py\",\"start_line\":78,\"end_line\":83,\"lines\":[\"def confirm_charge(order_id: int, timeout: float) -> None:\",\"    \\\"\\\"\\\"Poll fakepay until it confirms the charge (it takes ~0.3s).\\\"\\\"\\\"\",\"    deadline = time.monotonic() + timeout / 10  # poll for a tenth of the gateway timeout\",\"    while time.monotonic() < deadline:\",\"        time.sleep(0.05)\",\"    raise TimeoutError(f\\\"fakepay did not confirm order {order_id} within {timeout / 10:.1f}s\\\")\"]}",
+   "is_error": false
+  }
+ ],
+ "recorded_at": "2026-12-12T06:16:48.881128Z",
+ "recorded_with": "heuristic"
+}

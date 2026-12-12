@@ -1,0 +1,552 @@
+{
+ "name": "payment-config-table-renamed",
+ "description": "kind: shop-v11 (config: group the payment settings under [payments])",
+ "incident": {
+  "title": "kind: checkout 500s after a config rollout",
+  "service": "shop",
+  "started_at": "2026-12-12T06:12:06+00:00"
+ },
+ "context_pack": {
+  "errors": {
+   "last": "2026-12-12T06:13:33.166040Z",
+   "first": "2026-12-12T06:02:07.110858Z",
+   "lines": 101,
+   "templates": [
+    {
+     "line": 104,
+     "path": "samples/shop/app.py",
+     "count": 101,
+     "symbol": "samples/shop/app.py::place_order",
+     "template": "order_id=%d Checkout failed"
+    }
+   ],
+   "truncated": false,
+   "unmatched": 0,
+   "tracebacks": [
+    {
+     "count": 90,
+     "sample": "2026-12-12 06:11:55 ERROR [checkout] order_id=1001 Checkout failed\nTraceback (most recent call last):\n  File \"/app/app.py\", line 97, in place_order\n    receipt = charge_card(order_id, total, card)\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/app/app.py\", line 78, in charge_card\n    settings = CONFIG[\"payment\"]\n               ~~~~~~^^^^^^^^^^^\nKeyError: 'payment'",
+     "culprit": "samples/shop/app.py::charge_card",
+     "message": "'payment'",
+     "exception": "KeyError",
+     "culprit_line": 78
+    },
+    {
+     "count": 11,
+     "sample": "2026-12-12 06:02:07 ERROR [checkout] order_id=1079 Checkout failed\nTraceback (most recent call last):\n  File \"/app/app.py\", line 110, in place_order\n    receipt = charge_card(order_id, total, card)\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/app/app.py\", line 96, in charge_card\n    call_gateway(\"/v2/charges\", {\"order_id\": order_id, \"amount\": amount})\n  File \"/app/app.py\", line 85, in call_gateway\n    raise GatewayError(f\"fakepay {path}: HTTP {status}\")\napp.GatewayError: fakepay /v2/charges: HTTP 500",
+     "culprit": "samples/shop/app.py::charge_card",
+     "message": "fakepay /v2/charges: HTTP 500",
+     "exception": "app.GatewayError",
+     "culprit_line": 85
+    }
+   ]
+  },
+  "window": {
+   "end": "2026-12-12T06:13:35.791686Z",
+   "start": "2026-12-12T06:02:06Z"
+  },
+  "release": {
+   "sha": "0ff375c728dd458fd0d7679c571a8f7b5c5ffe14",
+   "refs": [
+    "shop-v11"
+   ],
+   "time": "2026-12-12T06:11:51+00:00"
+  },
+  "built_at": "2026-12-12T06:13:35.791686Z",
+  "incident": {
+   "id": "d761ef3b-9d7e-4360-9507-c92794154fa7",
+   "title": "kind: checkout 500s after a config rollout",
+   "service": "shop",
+   "started_at": "2026-12-12T06:12:06+00:00"
+  },
+  "suspects": [
+   {
+    "path": "samples/shop/app.py",
+    "rank": 1,
+    "score": 10.515,
+    "symbol": "samples/shop/app.py::charge_card",
+    "commits": [
+     {
+      "sha": "435c858f6c0a77bf0808f5a7286432341ab0e62e",
+      "time": "2026-12-12T11:16:21+05:30",
+      "lines": [
+       96
+      ],
+      "author": "harshPareek-git",
+      "message": "payment: move charges to fakepay's v2 API"
+     }
+    ],
+    "reasons": [
+     "raised in 101 error line(s): app.GatewayError: fakepay /v2/charges: HTTP 500 (line 85)",
+     "neighbour place_order logs 101 error line(s): \"order_id=%d Checkout failed\"",
+     "neighbour place_order on the stack of 101 error line(s): app.GatewayError: fakepay /v2/charges: HTTP 500 (line 96)",
+     "changed in an earlier release in the lookback window"
+    ],
+    "release": "435c858f6c0a77bf0808f5a7286432341ab0e62e",
+    "end_line": 86,
+    "start_line": 77
+   },
+   {
+    "path": "samples/shop/app.py",
+    "rank": 2,
+    "score": 9.764,
+    "symbol": "samples/shop/app.py::place_order",
+    "commits": [
+     {
+      "sha": "51a789416c1eb75880b77e368bcca6cbd739b976",
+      "time": "2026-12-12T11:16:21+05:30",
+      "lines": [
+       94,
+       95
+      ],
+      "author": "harshPareek-git",
+      "message": "checkout: round totals to the currency's minor units"
+     }
+    ],
+    "reasons": [
+     "logs 101 error line(s): \"order_id=%d Checkout failed\"",
+     "on the stack of 101 error line(s): app.GatewayError: fakepay /v2/charges: HTTP 500 (line 96)",
+     "neighbour charge_card raised in 101 error line(s): app.GatewayError: fakepay /v2/charges: HTTP 500 (line 85)",
+     "changed in an earlier release in the lookback window"
+    ],
+    "release": "51a789416c1eb75880b77e368bcca6cbd739b976",
+    "end_line": 107,
+    "start_line": 91
+   },
+   {
+    "path": "samples/shop/app.py",
+    "rank": 3,
+    "score": 3.755,
+    "symbol": "samples/shop/app.py::PaymentDeclined",
+    "commits": [
+     {
+      "sha": "2f630daefeb928fef5e0bdb4f88b4ba330ed34b5",
+      "time": "2026-12-10T01:46:34+05:30",
+      "lines": [
+       48,
+       49
+      ],
+      "author": "harshPareek-git",
+      "message": "RCA-16: sample shop service (v1, working)"
+     }
+    ],
+    "reasons": [
+     "neighbour charge_card raised in 101 error line(s): app.GatewayError: fakepay /v2/charges: HTTP 500 (line 85)",
+     "changed in an earlier release in the lookback window"
+    ],
+    "release": "2f630daefeb928fef5e0bdb4f88b4ba330ed34b5",
+    "end_line": 49,
+    "start_line": 48
+   },
+   {
+    "path": "samples/shop/app.py",
+    "rank": 4,
+    "score": 3.004,
+    "symbol": "samples/shop/app.py::checkout",
+    "commits": [
+     {
+      "sha": "2f630daefeb928fef5e0bdb4f88b4ba330ed34b5",
+      "time": "2026-12-10T01:46:34+05:30",
+      "lines": [
+       125,
+       126,
+       127,
+       128,
+       129,
+       130,
+       131,
+       132,
+       133,
+       134,
+       135,
+       136,
+       137
+      ],
+      "author": "harshPareek-git",
+      "message": "RCA-16: sample shop service (v1, working)"
+     }
+    ],
+    "reasons": [
+     "neighbour place_order logs 101 error line(s): \"order_id=%d Checkout failed\"",
+     "neighbour place_order on the stack of 101 error line(s): app.GatewayError: fakepay /v2/charges: HTTP 500 (line 96)",
+     "changed in an earlier release in the lookback window"
+    ],
+    "release": "2f630daefeb928fef5e0bdb4f88b4ba330ed34b5",
+    "end_line": 137,
+    "start_line": 125
+   },
+   {
+    "path": "samples/shop/app.py",
+    "rank": 5,
+    "score": 3.004,
+    "symbol": "samples/shop/app.py::release_stock",
+    "commits": [
+     {
+      "sha": "2f630daefeb928fef5e0bdb4f88b4ba330ed34b5",
+      "time": "2026-12-10T01:46:34+05:30",
+      "lines": [
+       69,
+       70,
+       71,
+       72
+      ],
+      "author": "harshPareek-git",
+      "message": "RCA-16: sample shop service (v1, working)"
+     }
+    ],
+    "reasons": [
+     "neighbour place_order logs 101 error line(s): \"order_id=%d Checkout failed\"",
+     "neighbour place_order on the stack of 101 error line(s): app.GatewayError: fakepay /v2/charges: HTTP 500 (line 96)",
+     "changed in an earlier release in the lookback window"
+    ],
+    "release": "2f630daefeb928fef5e0bdb4f88b4ba330ed34b5",
+    "end_line": 72,
+    "start_line": 69
+   },
+   {
+    "path": "samples/shop/app.py",
+    "rank": 6,
+    "score": 3.004,
+    "symbol": "samples/shop/app.py::reserve_stock",
+    "commits": [
+     {
+      "sha": "e8eaa4a3090633b51d3271f0f634bad07e11afc8",
+      "time": "2026-12-12T11:16:21+05:30",
+      "lines": [
+       64,
+       65
+      ],
+      "author": "harshPareek-git",
+      "message": "inventory: track reservations in per-sku slots"
+     }
+    ],
+    "reasons": [
+     "neighbour place_order logs 101 error line(s): \"order_id=%d Checkout failed\"",
+     "neighbour place_order on the stack of 101 error line(s): app.GatewayError: fakepay /v2/charges: HTTP 500 (line 96)",
+     "changed in an earlier release in the lookback window"
+    ],
+    "release": "e8eaa4a3090633b51d3271f0f634bad07e11afc8",
+    "end_line": 66,
+    "start_line": 58
+   },
+   {
+    "path": "samples/shop/app.py",
+    "rank": 7,
+    "score": 1.021,
+    "symbol": "samples/shop/app.py",
+    "commits": [
+     {
+      "sha": "51a789416c1eb75880b77e368bcca6cbd739b976",
+      "time": "2026-12-12T11:16:21+05:30",
+      "lines": [
+       44
+      ],
+      "author": "harshPareek-git",
+      "message": "checkout: round totals to the currency's minor units"
+     }
+    ],
+    "reasons": [
+     "on the stack of 11 error line(s): app.GatewayError: fakepay /v2/charges: HTTP 500 (line 110)",
+     "changed in an earlier release in the lookback window"
+    ],
+    "release": "51a789416c1eb75880b77e368bcca6cbd739b976",
+    "end_line": 137,
+    "start_line": 1
+   },
+   {
+    "path": "samples/shop/app.py",
+    "rank": 8,
+    "score": 0.51,
+    "symbol": "samples/shop/app.py::setup_logging",
+    "commits": [
+     {
+      "sha": "2f630daefeb928fef5e0bdb4f88b4ba330ed34b5",
+      "time": "2026-12-10T01:46:34+05:30",
+      "lines": [
+       26,
+       27,
+       28,
+       29,
+       30,
+       31,
+       32,
+       33,
+       34,
+       35
+      ],
+      "author": "harshPareek-git",
+      "message": "RCA-16: sample shop service (v1, working)"
+     }
+    ],
+    "reasons": [
+     "neighbour samples/shop/app.py on the stack of 11 error line(s): app.GatewayError: fakepay /v2/charges: HTTP 500 (line 110)",
+     "changed in an earlier release in the lookback window"
+    ],
+    "release": "2f630daefeb928fef5e0bdb4f88b4ba330ed34b5",
+    "end_line": 35,
+    "start_line": 26
+   }
+  ],
+  "timeline": [
+   {
+    "kind": "deployment",
+    "time": "2026-12-11T09:00:00+00:00",
+    "summary": "deployment recorded (prod): shop-v2 (f590dc1)"
+   },
+   {
+    "kind": "config",
+    "time": "2026-12-11T17:08:41+00:00",
+    "summary": "configmap shop-config: first recorded version"
+   },
+   {
+    "kind": "config",
+    "time": "2026-12-11T17:11:25+00:00",
+    "summary": "configmap shop-config changed: config.toml: -decline_rate = 0.1        # share of cards the fake gateway declines; config.toml: +decline_rate = 0.12       # share of cards the fake gateway declines"
+   },
+   {
+    "kind": "rollout",
+    "time": "2026-12-11T17:12:29+00:00",
+    "summary": "rollout rev 4: v2 (f590dc1) [shop v2 again]"
+   },
+   {
+    "kind": "config",
+    "time": "2026-12-11T17:20:36+00:00",
+    "summary": "configmap shop-config changed: config.toml: -decline_rate = 0.12       # share of cards the fake gateway declines; config.toml: +decline_rate = 0.15       # share of cards the fake gateway declines"
+   },
+   {
+    "kind": "config",
+    "time": "2026-12-12T05:48:17+00:00",
+    "summary": "configmap shop-config changed: config.toml: -decline_rate = 0.15       # share of cards the fake gateway declines; config.toml: +decline_rate = 0.1        # share of cards the fake gateway declines"
+   },
+   {
+    "kind": "rollout",
+    "time": "2026-12-12T05:49:14+00:00",
+    "summary": "rollout rev 6: v2 -> v3 (f590dc1 -> 4730d7b) [shop v3]"
+   },
+   {
+    "kind": "deployment",
+    "time": "2026-12-12T05:49:26+00:00",
+    "summary": "deployment recorded (prod): shop-v3 (4730d7b)"
+   },
+   {
+    "kind": "rollout",
+    "time": "2026-12-12T05:52:12+00:00",
+    "summary": "rollout rev 8: v3 -> v4 (4730d7b -> abdcd26) [shop v4]"
+   },
+   {
+    "kind": "deployment",
+    "time": "2026-12-12T05:52:14+00:00",
+    "summary": "deployment recorded (prod): shop-v4 (abdcd26)"
+   },
+   {
+    "kind": "rollout",
+    "time": "2026-12-12T05:55:04+00:00",
+    "summary": "rollout rev 10: v4 -> v5 (abdcd26 -> 591a889) [shop v5]"
+   },
+   {
+    "kind": "config",
+    "time": "2026-12-12T05:55:04+00:00",
+    "summary": "configmap shop-config changed: config.toml: -decline_rate = 0.1        # share of cards the fake gateway declines; config.toml: +decline_rate = 0.7        # share of cards the fake gateway declines"
+   },
+   {
+    "kind": "deployment",
+    "time": "2026-12-12T05:55:11+00:00",
+    "summary": "deployment recorded (prod): shop-v5 (591a889)"
+   },
+   {
+    "kind": "config",
+    "time": "2026-12-12T05:57:00+00:00",
+    "summary": "configmap shop-config changed: config.toml: -decline_rate = 0.7        # share of cards the fake gateway declines; config.toml: +decline_rate = 0.1        # share of cards the fake gateway declines"
+   },
+   {
+    "kind": "rollout",
+    "time": "2026-12-12T05:57:46+00:00",
+    "summary": "rollout rev 12: v5 -> v6 (591a889 -> 690e7b9) [shop v6]"
+   },
+   {
+    "kind": "deployment",
+    "time": "2026-12-12T05:57:49+00:00",
+    "summary": "deployment recorded (prod): shop-v6 (690e7b9)"
+   },
+   {
+    "kind": "rollout",
+    "time": "2026-12-12T05:59:43+00:00",
+    "summary": "rollout rev 21: v10 -> v1 (51a7894 -> 2f630da) [shop v1 (reset)]"
+   },
+   {
+    "kind": "rollout",
+    "time": "2026-12-12T06:00:34+00:00",
+    "summary": "rollout rev 14: v6 -> v7 (690e7b9 -> 435c858) [shop v7]"
+   },
+   {
+    "kind": "deployment",
+    "time": "2026-12-12T06:00:36+00:00",
+    "summary": "deployment recorded (prod): shop-v7 (435c858)"
+   },
+   {
+    "kind": "errors",
+    "time": "2026-12-12T06:02:07.110858+00:00",
+    "summary": "first error: 2026-12-12 06:02:07 ERROR [checkout] order_id=1079 Checkout failed",
+    "minutes_after_last_rollout": 1.5
+   },
+   {
+    "kind": "rollout",
+    "time": "2026-12-12T06:03:21+00:00",
+    "summary": "rollout rev 16: v7 -> v8 (435c858 -> e8eaa4a) [shop v8]"
+   },
+   {
+    "kind": "deployment",
+    "time": "2026-12-12T06:03:24+00:00",
+    "summary": "deployment recorded (prod): shop-v8 (e8eaa4a)"
+   },
+   {
+    "kind": "rollout",
+    "time": "2026-12-12T06:06:09+00:00",
+    "summary": "rollout rev 18: v8 -> v9 (e8eaa4a -> 8df1f9a) [shop v9]"
+   },
+   {
+    "kind": "deployment",
+    "time": "2026-12-12T06:06:21+00:00",
+    "summary": "deployment recorded (prod): shop-v9 (8df1f9a)"
+   },
+   {
+    "kind": "rollout",
+    "time": "2026-12-12T06:09:04+00:00",
+    "summary": "rollout rev 20: v9 -> v10 (8df1f9a -> 51a7894) [shop v10]"
+   },
+   {
+    "kind": "deployment",
+    "time": "2026-12-12T06:09:07+00:00",
+    "summary": "deployment recorded (prod): shop-v10 (51a7894)"
+   },
+   {
+    "kind": "rollout",
+    "time": "2026-12-12T06:11:49+00:00",
+    "summary": "rollout rev 22: v1 -> v11 (2f630da -> 0ff375c) [shop v11]"
+   },
+   {
+    "kind": "config",
+    "time": "2026-12-12T06:11:49+00:00",
+    "summary": "configmap shop-config changed: config.toml: -[payment]; config.toml: +[payments]"
+   },
+   {
+    "kind": "deployment",
+    "time": "2026-12-12T06:11:51+00:00",
+    "summary": "deployment recorded (prod): shop-v11 (0ff375c)"
+   }
+  ],
+  "warnings": [],
+  "changed_without_errors": [
+   "samples/shop/app.py::CheckoutRequest",
+   "samples/shop/app.py::GatewayError",
+   "samples/shop/app.py::OutOfStock",
+   "samples/shop/app.py::call_gateway",
+   "samples/shop/app.py::confirm_charge",
+   "samples/shop/app.py::health",
+   "samples/shop/app.py::mask_card",
+   "samples/shop/app.py::warehouse_level",
+   "samples/shop/traffic.py",
+   "samples/shop/traffic.py::main"
+  ]
+ },
+ "expected": {
+  "commit": "0ff375c728dd",
+  "function": null,
+  "notes": "The traceback points at charge_card, whose code did not change: the release renamed the config table it reads."
+ },
+ "responses": [
+  {
+   "tool": "search_logs",
+   "args": {
+    "limit": 5,
+    "logql": "{service=\"shop\", level=\"ERROR\"}",
+    "minutes_after": 2,
+    "minutes_before": 0
+   },
+   "output": "{\"query\":\"{service=\\\"shop\\\", level=\\\"ERROR\\\"}\",\"start\":\"2026-12-12T06:12:06+00:00\",\"end\":\"2026-12-12T06:14:06+00:00\",\"truncated\":true,\"lines\":[{\"time\":\"2026-12-12T06:12:06.966540+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"ERROR\",\"level\":\"ERROR\",\"logger\":\"checkout\",\"pod\":\"shop-7b5c56fdbf-ssbdb\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v11\"},\"line\":\"2026-12-12 06:12:06 ERROR [checkout] order_id=1011 Checkout failed\\nTraceback (most recent call last):\\n  File \\\"/app/app.py\\\", line 97, in place_order\\n    receipt = charge_card(order_id, total, card)\\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\\n  File \\\"/app/app.py\\\", line 78, in charge_card\\n    settings = CONFIG[\\\"payment\\\"]\\n               ~~~~~~^^^^^^^^^^^\\nKeyError: 'payment'\"},{\"time\":\"2026-12-12T06:12:06.974441+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"ERROR\",\"level\":\"ERROR\",\"logger\":\"checkout\",\"pod\":\"shop-7b5c56fdbf-ssbdb\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v11\"},\"line\":\"2026-12-12 06:12:06 ERROR [checkout] order_id=1012 Checkout failed\\nTraceback (most recent call last):\\n  File \\\"/app/app.py\\\", line 97, in place_order\\n    receipt = charge_card(order_id, total, card)\\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\\n  File \\\"/app/app.py\\\", line 78, in charge_card\\n    settings = CONFIG[\\\"payment\\\"]\\n               ~~~~~~^^^^^^^^^^^\\nKeyError: 'payment'\"},{\"time\":\"2026-12-12T06:12:09.174923+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"ERROR\",\"level\":\"ERROR\",\"logger\":\"checkout\",\"pod\":\"shop-7b5c56fdbf-ssbdb\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v11\"},\"line\":\"2026-12-12 06:12:09 ERROR [checkout] order_id=1013 Checkout failed\\nTraceback (most recent call last):\\n  File \\\"/app/app.py\\\", line 97, in place_order\\n    receipt = charge_card(order_id, total, card)\\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\\n  File \\\"/app/app.py\\\", line 78, in charge_card\\n    settings = CONFIG[\\\"payment\\\"]\\n               ~~~~~~^^^^^^^^^^^\\nKeyError: 'payment'\"},{\"time\":\"2026-12-12T06:12:09.178696+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"ERROR\",\"level\":\"ERROR\",\"logger\":\"checkout\",\"pod\":\"shop-7b5c56fdbf-ssbdb\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v11\"},\"line\":\"2026-12-12 06:12:09 ERROR [checkout] order_id=1014 Checkout failed\\nTraceback (most recent call last):\\n  File \\\"/app/app.py\\\", line 97, in place_order\\n    receipt = charge_card(order_id, total, card)\\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\\n  File \\\"/app/app.py\\\", line 78, in charge_card\\n    settings = CONFIG[\\\"payment\\\"]\\n               ~~~~~~^^^^^^^^^^^\\nKeyError: 'payment'\"},{\"time\":\"2026-12-12T06:12:11.375240+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"ERROR\",\"level\":\"ERROR\",\"logger\":\"checkout\",\"pod\":\"shop-7b5c56fdbf-ssbdb\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v11\"},\"line\":\"2026-12-12 06:12:11 ERROR [checkout] order_id=1015 Checkout failed\\nTraceback (most recent call last):\\n  File \\\"/app/app.py\\\", line 97, in place_order\\n    receipt = charge_card(order_id, total, card)\\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\\n  File \\\"/app/app.py\\\", line 78, in charge_card\\n    settings = CONFIG[\\\"payment\\\"]\\n               ~~~~~~^^^^^^^^^^^\\nKeyError: 'payment'\"}]}",
+   "is_error": false
+  },
+  {
+   "tool": "search_logs",
+   "args": {
+    "limit": 40,
+    "logql": "{service=\"shop\"}",
+    "minutes_after": 2,
+    "minutes_before": 0
+   },
+   "output": "{\"query\":\"{service=\\\"shop\\\"}\",\"start\":\"2026-12-12T06:12:06+00:00\",\"end\":\"2026-12-12T06:14:06+00:00\",\"truncated\":true,\"lines\":[{\"time\":\"2026-12-12T06:12:06.615732+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"INFO\",\"level\":\"INFO\",\"logger\":\"uvicorn.access\",\"pod\":\"shop-7b5c56fdbf-b2x9n\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v11\"},\"line\":\"2026-12-12 06:12:06 INFO  [uvicorn.access] 10.244.0.1:49924 - \\\"GET /health HTTP/1.1\\\" 200\"},{\"time\":\"2026-12-12T06:12:06.966290+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"INFO\",\"level\":\"INFO\",\"logger\":\"checkout\",\"pod\":\"shop-7b5c56fdbf-ssbdb\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v11\"},\"line\":\"2026-12-12 06:12:06 INFO  [checkout] order_id=1011 Checkout started items={'hoodie': 1} total=45.00\"},{\"time\":\"2026-12-12T06:12:06.966321+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"INFO\",\"level\":\"INFO\",\"logger\":\"inventory\",\"pod\":\"shop-7b5c56fdbf-ssbdb\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v11\"},\"line\":\"2026-12-12 06:12:06 INFO  [inventory] order_id=1011 Reserved {'hoodie': 1} for 300s\"},{\"time\":\"2026-12-12T06:12:06.966330+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"INFO\",\"level\":\"INFO\",\"logger\":\"inventory\",\"pod\":\"shop-7b5c56fdbf-ssbdb\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v11\"},\"line\":\"2026-12-12 06:12:06 INFO  [inventory] order_id=1011 Released reservation {'hoodie': 1}\"},{\"time\":\"2026-12-12T06:12:06.966540+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"ERROR\",\"level\":\"ERROR\",\"logger\":\"checkout\",\"pod\":\"shop-7b5c56fdbf-ssbdb\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v11\"},\"line\":\"2026-12-12 06:12:06 ERROR [checkout] order_id=1011 Checkout failed\\nTraceback (most recent call last):\\n  File \\\"/app/app.py\\\", line 97, in place_order\\n    receipt = charge_card(order_id, total, card)\\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\\n  File \\\"/app/app.py\\\", line 78, in charge_card\\n    settings = CONFIG[\\\"payment\\\"]\\n               ~~~~~~^^^^^^^^^^^\\nKeyError: 'payment'\"},{\"time\":\"2026-12-12T06:12:06.967037+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"INFO\",\"level\":\"INFO\",\"logger\":\"uvicorn.access\",\"pod\":\"shop-7b5c56fdbf-ssbdb\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v11\"},\"line\":\"2026-12-12 06:12:06 INFO  [uvicorn.access] 127.0.0.1:33808 - \\\"POST /checkout HTTP/1.1\\\" 500\"},{\"time\":\"2026-12-12T06:12:06.969614+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"INFO\",\"level\":\"INFO\",\"logger\":\"checkout\",\"pod\":\"shop-7b5c56fdbf-ssbdb\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v11\"},\"line\":\"2026-12-12 06:12:06 INFO  [checkout] order_id=1012 Checkout started items={'mug': 1} total=12.00\"},{\"time\":\"2026-12-12T06:12:06.969628+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"INFO\",\"level\":\"INFO\",\"logger\":\"inventory\",\"pod\":\"shop-7b5c56fdbf-ssbdb\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v11\"},\"line\":\"2026-12-12 06:12:06 INFO  [inventory] order_id=1012 Reserved {'mug': 1} for 300s\"},{\"time\":\"2026-12-12T06:12:06.969637+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"INFO\",\"level\":\"INFO\",\"logger\":\"inventory\",\"pod\":\"shop-7b5c56fdbf-ssbdb\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v11\"},\"line\":\"2026-12-12 06:12:06 INFO  [inventory] order_id=1012 Released reservation {'mug': 1}\"},{\"time\":\"2026-12-12T06:12:06.974441+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"ERROR\",\"level\":\"ERROR\",\"logger\":\"checkout\",\"pod\":\"shop-7b5c56fdbf-ssbdb\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v11\"},\"line\":\"2026-12-12 06:12:06 ERROR [checkout] order_id=1012 Checkout failed\\nTraceback (most recent call last):\\n  File \\\"/app/app.py\\\", line 97, in place_order\\n    receipt = charge_card(order_id, total, card)\\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\\n  File \\\"/app/app.py\\\", line 78, in charge_card\\n    settings = CONFIG[\\\"payment\\\"]\\n               ~~~~~~^^^^^^^^^^^\\nKeyError: 'payment'\"},{\"time\":\"2026-12-12T06:12:06.974874+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"INFO\",\"level\":\"INFO\",\"logger\":\"uvicorn.access\",\"pod\":\"shop-7b5c56fdbf-ssbdb\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v11\"},\"line\":\"2026-12-12 06:12:06 INFO  [uvicorn.access] 127.0.0.1:33808 - \\\"POST /checkout HTTP/1.1\\\" 500\"},{\"time\":\"2026-12-12T06:12:07.487243+00:00\",\"labels\":{\"container\":\"rca-shop-1\",\"detected_level\":\"INFO\",\"level\":\"INFO\",\"logger\":\"uvicorn.access\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v2\"},\"line\":\"2026-12-12 06:12:07 INFO  [uvicorn.access] 127.0.0.1:33814 - \\\"GET /health HTTP/1.1\\\" 200\"},{\"time\":\"2026-12-12T06:12:09.174488+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"INFO\",\"level\":\"INFO\",\"logger\":\"checkout\",\"pod\":\"shop-7b5c56fdbf-ssbdb\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v11\"},\"line\":\"2026-12-12 06:12:09 INFO  [checkout] order_id=1013 Checkout started items={'mug': 2} total=24.00\"},{\"time\":\"2026-12-12T06:12:09.174513+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"INFO\",\"level\":\"INFO\",\"logger\":\"inventory\",\"pod\":\"shop-7b5c56fdbf-ssbdb\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v11\"},\"line\":\"2026-12-12 06:12:09 INFO  [inventory] order_id=1013 Reserved {'mug': 2} for 300s\"},{\"time\":\"2026-12-12T06:12:09.174541+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"INFO\",\"level\":\"INFO\",\"logger\":\"inventory\",\"pod\":\"shop-7b5c56fdbf-ssbdb\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v11\"},\"line\":\"2026-12-12 06:12:09 INFO  [inventory] order_id=1013 Released reservation {'mug': 2}\"},{\"time\":\"2026-12-12T06:12:09.174923+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"ERROR\",\"level\":\"ERROR\",\"logger\":\"checkout\",\"pod\":\"shop-7b5c56fdbf-ssbdb\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v11\"},\"line\":\"2026-12-12 06:12:09 ERROR [checkout] order_id=1013 Checkout failed\\nTraceback (most recent call last):\\n  File \\\"/app/app.py\\\", line 97, in place_order\\n    receipt = charge_card(order_id, total, card)\\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\\n  File \\\"/app/app.py\\\", line 78, in charge_card\\n    settings = CONFIG[\\\"payment\\\"]\\n               ~~~~~~^^^^^^^^^^^\\nKeyError: 'payment'\"},{\"time\":\"2026-12-12T06:12:09.175144+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"INFO\",\"level\":\"INFO\",\"logger\":\"uvicorn.access\",\"pod\":\"shop-7b5c56fdbf-ssbdb\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v11\"},\"line\":\"2026-12-12 06:12:09 INFO  [uvicorn.access] 127.0.0.1:33820 - \\\"POST /checkout HTTP/1.1\\\" 500\"},{\"time\":\"2026-12-12T06:12:09.178375+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"INFO\",\"level\":\"INFO\",\"logger\":\"checkout\",\"pod\":\"shop-7b5c56fdbf-ssbdb\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v11\"},\"line\":\"2026-12-12 06:12:09 INFO  [checkout] order_id=1014 Checkout started items={'sticker': 3} total=7.50\"},{\"time\":\"2026-12-12T06:12:09.178394+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"INFO\",\"level\":\"INFO\",\"logger\":\"inventory\",\"pod\":\"shop-7b5c56fdbf-ssbdb\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v11\"},\"line\":\"2026-12-12 06:12:09 INFO  [inventory] order_id=1014 Reserved {'sticker': 3} for 300s\"},{\"time\":\"2026-12-12T06:12:09.178396+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"INFO\",\"level\":\"INFO\",\"logger\":\"inventory\",\"pod\":\"shop-7b5c56fdbf-ssbdb\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v11\"},\"line\":\"2026-12-12 06:12:09 INFO  [inventory] order_id=1014 Released reservation {'sticker': 3}\"},{\"time\":\"2026-12-12T06:12:09.178696+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"ERROR\",\"level\":\"ERROR\",\"logger\":\"checkout\",\"pod\":\"shop-7b5c56fdbf-ssbdb\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v11\"},\"line\":\"2026-12-12 06:12:09 ERROR [checkout] order_id=1014 Checkout failed\\nTraceback (most recent call last):\\n  File \\\"/app/app.py\\\", line 97, in place_order\\n    receipt = charge_card(order_id, total, card)\\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\\n  File \\\"/app/app.py\\\", line 78, in charge_card\\n    settings = CONFIG[\\\"payment\\\"]\\n               ~~~~~~^^^^^^^^^^^\\nKeyError: 'payment'\"},{\"time\":\"2026-12-12T06:12:09.1\n... [truncated: 6944 more characters; narrow the query]",
+   "is_error": false
+  },
+  {
+   "tool": "rollout_history",
+   "args": {
+    "deployment": null
+   },
+   "output": "{\"deployment\":\"shop\",\"revisions\":[{\"revision\":4,\"tags\":[\"v2\"],\"images\":{\"shop\":\"rca-shop:v2\"},\"created_at\":\"2026-12-11T17:12:29+00:00\",\"replicas\":0,\"ready_replicas\":0,\"change_cause\":\"shop v2 again\",\"current\":false,\"configmaps\":[\"shop-config\"]},{\"revision\":6,\"tags\":[\"v3\"],\"images\":{\"shop\":\"rca-shop:v3\"},\"created_at\":\"2026-12-12T05:49:14+00:00\",\"replicas\":0,\"ready_replicas\":0,\"change_cause\":\"shop v3\",\"current\":false,\"configmaps\":[\"shop-config\"]},{\"revision\":8,\"tags\":[\"v4\"],\"images\":{\"shop\":\"rca-shop:v4\"},\"created_at\":\"2026-12-12T05:52:12+00:00\",\"replicas\":0,\"ready_replicas\":0,\"change_cause\":\"shop v4\",\"current\":false,\"configmaps\":[\"shop-config\"]},{\"revision\":10,\"tags\":[\"v5\"],\"images\":{\"shop\":\"rca-shop:v5\"},\"created_at\":\"2026-12-12T05:55:04+00:00\",\"replicas\":0,\"ready_replicas\":0,\"change_cause\":\"shop v5\",\"current\":false,\"configmaps\":[\"shop-config\"]},{\"revision\":12,\"tags\":[\"v6\"],\"images\":{\"shop\":\"rca-shop:v6\"},\"created_at\":\"2026-12-12T05:57:46+00:00\",\"replicas\":0,\"ready_replicas\":0,\"change_cause\":\"shop v6\",\"current\":false,\"configmaps\":[\"shop-config\"]},{\"revision\":14,\"tags\":[\"v7\"],\"images\":{\"shop\":\"rca-shop:v7\"},\"created_at\":\"2026-12-12T06:00:34+00:00\",\"replicas\":0,\"ready_replicas\":0,\"change_cause\":\"shop v7\",\"current\":false,\"configmaps\":[\"shop-config\"]},{\"revision\":16,\"tags\":[\"v8\"],\"images\":{\"shop\":\"rca-shop:v8\"},\"created_at\":\"2026-12-12T06:03:21+00:00\",\"replicas\":0,\"ready_replicas\":0,\"change_cause\":\"shop v8\",\"current\":false,\"configmaps\":[\"shop-config\"]},{\"revision\":18,\"tags\":[\"v9\"],\"images\":{\"shop\":\"rca-shop:v9\"},\"created_at\":\"2026-12-12T06:06:09+00:00\",\"replicas\":0,\"ready_replicas\":0,\"change_cause\":\"shop v9\",\"current\":false,\"configmaps\":[\"shop-config\"]},{\"revision\":20,\"tags\":[\"v10\"],\"images\":{\"shop\":\"rca-shop:v10\"},\"created_at\":\"2026-12-12T06:09:04+00:00\",\"replicas\":0,\"ready_replicas\":0,\"change_cause\":\"shop v10\",\"current\":false,\"configmaps\":[\"shop-config\"]},{\"revision\":22,\"tags\":[\"v11\"],\"images\":{\"shop\":\"rca-shop:v11\"},\"created_at\":\"2026-12-12T06:11:49+00:00\",\"replicas\":0,\"ready_replicas\":0,\"change_cause\":\"shop v11\",\"current\":false,\"configmaps\":[\"shop-config\"]},{\"revision\":23,\"tags\":[\"v1\"],\"images\":{\"shop\":\"rca-shop:v1\"},\"created_at\":\"2026-12-11T17:08:41+00:00\",\"replicas\":2,\"ready_replicas\":2,\"change_cause\":\"shop v1 (reset)\",\"current\":true,\"configmaps\":[\"shop-config\"]}]}",
+   "is_error": false
+  },
+  {
+   "tool": "k8s_events",
+   "args": {
+    "involved": null,
+    "minutes_after": 30,
+    "warnings_only": false,
+    "minutes_before": 60
+   },
+   "output": "{\"start\":\"2026-12-12T05:12:06+00:00\",\"end\":\"2026-12-12T06:42:06+00:00\",\"count\":295,\"events\":[{\"time\":\"2026-12-12T06:13:41+00:00\",\"type\":\"Normal\",\"reason\":\"Killing\",\"object\":\"Pod/shop-7b5c56fdbf-ssbdb\",\"message\":\"Stopping container shop\",\"count\":1},{\"time\":\"2026-12-12T06:13:41+00:00\",\"type\":\"Normal\",\"reason\":\"SuccessfulDelete\",\"object\":\"ReplicaSet/shop-7b5c56fdbf\",\"message\":\"Deleted pod: shop-7b5c56fdbf-ssbdb\",\"count\":1},{\"time\":\"2026-12-12T06:13:40.180946+00:00\",\"type\":\"Normal\",\"reason\":\"Scheduled\",\"object\":\"Pod/shop-58c5bcdffd-znxv9\",\"message\":\"Successfully assigned shop/shop-58c5bcdffd-znxv9 to rca-control-plane\",\"count\":1},{\"time\":\"2026-12-12T06:13:40+00:00\",\"type\":\"Normal\",\"reason\":\"Pulled\",\"object\":\"Pod/shop-58c5bcdffd-znxv9\",\"message\":\"Container image \\\"rca-shop:v1\\\" already present on machine and can be accessed by the pod\",\"count\":1},{\"time\":\"2026-12-12T06:13:40+00:00\",\"type\":\"Normal\",\"reason\":\"Created\",\"object\":\"Pod/shop-58c5bcdffd-znxv9\",\"message\":\"Container created\",\"count\":1},{\"time\":\"2026-12-12T06:13:40+00:00\",\"type\":\"Normal\",\"reason\":\"Started\",\"object\":\"Pod/shop-58c5bcdffd-znxv9\",\"message\":\"Container started\",\"count\":1},{\"time\":\"2026-12-12T06:13:40+00:00\",\"type\":\"Warning\",\"reason\":\"Unhealthy\",\"object\":\"Pod/shop-58c5bcdffd-znxv9\",\"message\":\"Readiness probe failed: Get \\\"http://10.244.0.59:8000/health\\\": dial tcp 10.244.0.59:8000: connect: connection refused\",\"count\":1},{\"time\":\"2026-12-12T06:13:40+00:00\",\"type\":\"Normal\",\"reason\":\"Killing\",\"object\":\"Pod/shop-7b5c56fdbf-b2x9n\",\"message\":\"Stopping container shop\",\"count\":1},{\"time\":\"2026-12-12T06:13:40+00:00\",\"type\":\"Normal\",\"reason\":\"SuccessfulDelete\",\"object\":\"ReplicaSet/shop-7b5c56fdbf\",\"message\":\"Deleted pod: shop-7b5c56fdbf-b2x9n\",\"count\":1},{\"time\":\"2026-12-12T06:13:39+00:00\",\"type\":\"Normal\",\"reason\":\"Pulled\",\"object\":\"Pod/shop-58c5bcdffd-xpqct\",\"message\":\"Container image \\\"rca-shop:v1\\\" already present on machine and can be accessed by the pod\",\"count\":1},{\"time\":\"2026-12-12T06:13:39+00:00\",\"type\":\"Normal\",\"reason\":\"Created\",\"object\":\"Pod/shop-58c5bcdffd-xpqct\",\"message\":\"Container created\",\"count\":1},{\"time\":\"2026-12-12T06:13:39+00:00\",\"type\":\"Normal\",\"reason\":\"Started\",\"object\":\"Pod/shop-58c5bcdffd-xpqct\",\"message\":\"Container started\",\"count\":1},{\"time\":\"2026-12-12T06:13:39+00:00\",\"type\":\"Warning\",\"reason\":\"Unhealthy\",\"object\":\"Pod/shop-58c5bcdffd-xpqct\",\"message\":\"Readiness probe failed: Get \\\"http://10.244.0.58:8000/health\\\": dial tcp 10.244.0.58:8000: connect: connection refused\",\"count\":1},{\"time\":\"2026-12-12T06:13:38.626103+00:00\",\"type\":\"Normal\",\"reason\":\"Scheduled\",\"object\":\"Pod/shop-58c5bcdffd-xpqct\",\"message\":\"Successfully assigned shop/shop-58c5bcdffd-xpqct to rca-control-plane\",\"count\":1},{\"time\":\"2026-12-12T06:13:38+00:00\",\"type\":\"Normal\",\"reason\":\"SuccessfulCreate\",\"object\":\"ReplicaSet/shop-58c5bcdffd\",\"message\":\"(combined from similar events): Created pod: shop-58c5bcdffd-xpqct\",\"count\":10},{\"time\":\"2026-12-12T06:13:38+00:00\",\"type\":\"Normal\",\"reason\":\"ScalingReplicaSet\",\"object\":\"Deployment/shop\",\"message\":\"Scaled up replica set shop-58c5bcdffd from 0 to 1\",\"count\":9},{\"time\":\"2026-12-12T06:11:51+00:00\",\"type\":\"Normal\",\"reason\":\"Killing\",\"object\":\"Pod/shop-58c5bcdffd-kgtk8\",\"message\":\"Stopping container shop\",\"count\":1},{\"time\":\"2026-12-12T06:11:51+00:00\",\"type\":\"Normal\",\"reason\":\"Pulled\",\"object\":\"Pod/shop-7b5c56fdbf-b2x9n\",\"message\":\"Container image \\\"rca-shop:v11\\\" already present on machine and can be accessed by the pod\",\"count\":1},{\"time\":\"2026-12-12T06:11:51+00:00\",\"type\":\"Normal\",\"reason\":\"Created\",\"object\":\"Pod/shop-7b5c56fdbf-b2x9n\",\"message\":\"Container created\",\"count\":1},{\"time\":\"2026-12-12T06:11:51+00:00\",\"type\":\"Normal\",\"reason\":\"Started\",\"object\":\"Pod/shop-7b5c56fdbf-b2x9n\",\"message\":\"Container started\",\"count\":1},{\"time\":\"2026-12-12T06:11:51+00:00\",\"type\":\"Warning\",\"reason\":\"Unhealthy\",\"object\":\"Pod/shop-7b5c56fdbf-b2x9n\",\"message\":\"Readiness probe failed: Get \\\"http://10.244.0.57:8000/health\\\": dial tcp 10.244.0.57:8000: connect: connection refused\",\"count\":1},{\"time\":\"2026-12-12T06:11:50.678084+00:00\",\"type\":\"Normal\",\"reason\":\"Scheduled\",\"object\":\"Pod/shop-7b5c56fdbf-b2x9n\",\"message\":\"Successfully assigned shop/shop-7b5c56fdbf-b2x9n to rca-control-plane\",\"count\":1},{\"time\":\"2026-12-12T06:11:50+00:00\",\"type\":\"Normal\",\"reason\":\"Killing\",\"object\":\"Pod/shop-58c5bcdffd-l2xr7\",\"message\":\"Stopping container shop\",\"count\":1},{\"time\":\"2026-12-12T06:11:50+00:00\",\"type\":\"Normal\",\"reason\":\"Created\",\"object\":\"Pod/shop-7b5c56fdbf-ssbdb\",\"message\":\"Container created\",\"count\":1},{\"time\":\"2026-12-12T06:11:50+00:00\",\"type\":\"Normal\",\"reason\":\"Started\",\"object\":\"Pod/shop-7b5c56fdbf-ssbdb\",\"message\":\"Container started\",\"count\":1},{\"time\":\"2026-12-12T06:11:50+00:00\",\"type\":\"Warning\",\"reason\":\"Unhealthy\",\"object\":\"Pod/shop-7b5c56fdbf-ssbdb\",\"message\":\"Readiness probe failed: Get \\\"http://10.244.0.56:8000/health\\\": dial tcp 10.244.0.56:8000: connect: connection refused\",\"count\":1},{\"time\":\"2026-12-12T06:11:50+00:00\",\"type\":\"Normal\",\"reason\":\"SuccessfulCreate\",\"object\":\"ReplicaSet/shop-7b5c56fdbf\",\"message\":\"Created pod: shop-7b5c56fdbf-b2x9n\",\"count\":1},{\"time\":\"2026-12-12T06:11:49.578409+00:00\",\"type\":\"Normal\",\"reason\":\"Scheduled\",\"object\":\"Pod/shop-7b5c56fdbf-ssbdb\",\"message\":\"Successfully assigned shop/shop-7b5c56fdbf-ssbdb to rca-control-plane\",\"count\":1},{\"time\":\"2026-12-12T06:11:49+00:00\",\"type\":\"Normal\",\"reason\":\"Pulled\",\"object\":\"Pod/shop-7b5c56fdbf-ssbdb\",\"message\":\"Container image \\\"rca-shop:v11\\\" already present on machine and can be accessed by the pod\",\"count\":1},{\"time\":\"2026-12-12T06:11:49+00:00\",\"type\":\"Normal\",\"reason\":\"SuccessfulCreate\",\"object\":\"ReplicaSet/shop-7b5c56fdbf\",\"message\":\"Created pod: shop-7b5c56fdbf-ssbdb\",\"count\":1},{\"time\":\"2026-12-12T06:11:05+00:00\",\"type\":\"Normal\",\"reason\":\"Started\",\"object\":\"Pod/shop-58c5bcdffd-kgtk8\",\"message\":\"Container started\",\"count\":1},{\"time\":\"2026-12-12T06:11:05+00:00\",\"type\":\"Warning\",\"reason\":\"Unhealthy\",\"object\":\"Pod/shop-58c5bcdffd-kgtk8\",\"message\":\"Readiness probe failed: Get \\\"http://10.244.0.55:8000/health\\\": dial tcp 10.244.0.55:8000: connect: connection refused\",\"count\":1},{\"time\":\"2026-12-12T06:11:05+00:00\",\"type\":\"Normal\",\"reason\":\"Killing\",\"object\":\"Pod/shop-858bccfc6-b6z2f\",\"message\":\"Stopping container shop\",\"count\":1},{\"time\":\"2026-12-12T06:11:05+00:00\",\"type\":\"Normal\",\"reason\":\"SuccessfulDelete\",\"object\":\"ReplicaSet/shop-858bccfc6\",\"message\":\"Deleted pod: shop-858bccfc6-b6z2f\",\"count\":1},{\"time\":\"2026-12-12T06:11:04.540654+00:00\",\"type\":\"Normal\",\"reason\":\"Scheduled\",\"object\":\"Pod/shop-58c5bcdffd-kgtk8\",\"message\":\"Successfully assigned shop/shop-58c5bcdffd-kgtk8 to rca-control-plane\",\"count\":1},{\"time\":\"2026-12-12T06:11:04+00:00\",\"type\":\"Normal\",\"reason\":\"Pulled\",\"object\":\"Pod/shop-58c5bcdffd-kgtk8\",\"message\":\"Container image \\\"rca-shop:v1\\\" already present on machine and can be accessed by the pod\",\"count\":1},{\"time\":\"2026-12-12T06:11:04+00:00\",\"type\":\"Normal\",\"reason\":\"Created\",\"object\":\"Pod/shop-58c5bcdffd-kgtk8\",\"message\":\"Container created\",\"count\":1},{\"time\":\"2026-12-12T06:11:04+00:00\",\"type\":\"Normal\",\"reason\":\"Killing\",\"object\":\"Pod/shop-858bccfc6-6dncq\",\"message\":\"Stopping container shop\",\"count\":1},{\"time\":\"2026-12-12T06:11:04+00:00\",\"type\":\"Normal\",\"reason\":\"SuccessfulDelete\",\"object\":\"ReplicaSet/shop-858bccfc6\",\"message\":\"Deleted pod: shop-858bccfc6-6dncq\",\"count\":1},{\"time\":\"2026-12-12T06:10:59+00:00\",\"type\":\"Warning\",\"reason\":\"Unhealthy\",\"object\":\"Pod/shop-58c5bcdffd-l2xr7\",\"message\":\"Readiness probe failed: Get \\\"http://10.244.0.54:8000/health\\\": dial tcp 10.244.0.54:8000: connect: connection refused\",\"count\":2},{\"time\":\"2026-12-12T06:10:58.369304+00:00\",\"type\":\"Normal\",\"reason\":\"Scheduled\",\"object\":\"Pod/shop-58c5bcdffd-l2xr7\",\"message\":\"Successfully assigned shop/shop-58c5bcdffd-l2xr7 to rca-control-plane\",\"count\":1},{\"time\":\"2026-12-12T06:10:58+00:00\",\"type\":\"Normal\",\"reason\":\"Pulled\",\"object\":\"Pod/shop-58c5bcdffd-l2xr7\",\"message\":\"Container image \\\"rca-shop:v1\\\" already present o\n... [truncated: 1500 more characters; narrow the query]",
+   "is_error": false
+  },
+  {
+   "tool": "changes_between",
+   "args": {
+    "to_release": null,
+    "from_release": "shop-v10"
+   },
+   "output": "{\"from_release\":\"shop-v10\",\"to_release\":\"0ff375c728dd458fd0d7679c571a8f7b5c5ffe14\",\"commits\":[{\"sha\":\"0ff375c728dd458fd0d7679c571a8f7b5c5ffe14\",\"author\":\"harshPareek-git\",\"time\":\"2026-12-12T11:16:42+05:30\",\"subject\":\"config: group the payment settings under [payments]\",\"files\":[\"samples/shop/config.toml\"]}],\"commits_truncated\":false,\"symbols\":{\"from_release\":\"51a789416c1eb75880b77e368bcca6cbd739b976\",\"to_release\":\"0ff375c728dd458fd0d7679c571a8f7b5c5ffe14\",\"items\":[{\"change\":\"modified\",\"symbol\":{\"qualname\":\"samples/shop/app.py\",\"kind\":\"file\",\"repo\":\"shop\",\"path\":\"samples/shop/app.py\",\"start_line\":1,\"end_line\":137}},{\"change\":\"modified\",\"symbol\":{\"qualname\":\"samples/shop/app.py::place_order\",\"kind\":\"function\",\"repo\":\"shop\",\"path\":\"samples/shop/app.py\",\"start_line\":91,\"end_line\":107}}],\"truncated\":false}}",
+   "is_error": false
+  },
+  {
+   "tool": "find_log_source",
+   "args": {
+    "log_line": "2026-12-12 06:12:06 ERROR [checkout] order_id=1011 Checkout failed\nTraceback (most recent call last):\n  File \"/app/app.py\", line 97, in place_order\n    receipt = charge_card(order_id, total, card)\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/app/app.py\", line 78, in charge_card\n    sett"
+   },
+   "output": "{\"release\":\"0ff375c728dd458fd0d7679c571a8f7b5c5ffe14\",\"log_statement\":{\"function\":\"samples/shop/app.py::place_order\",\"path\":\"samples/shop/app.py\",\"line\":104,\"template\":\"order_id=%d Checkout failed\",\"level\":\"ERROR\",\"ambiguous\":false},\"tracebacks\":[{\"exception\":\"KeyError\",\"message\":\"'payment'\",\"culprit\":{\"function\":\"samples/shop/app.py::charge_card\",\"path\":\"samples/shop/app.py\",\"line\":78},\"frames\":[{\"function\":\"samples/shop/app.py::place_order\",\"path\":\"samples/shop/app.py\",\"line\":97,\"external\":false},{\"function\":\"samples/shop/app.py::charge_card\",\"path\":\"samples/shop/app.py\",\"line\":78,\"external\":false}]}]}",
+   "is_error": false
+  },
+  {
+   "tool": "service_health",
+   "args": {
+    "service": null,
+    "minutes_after": 30,
+    "minutes_before": 60
+   },
+   "output": "{\"service\":\"shop\",\"start\":\"2026-12-12T05:12:06+00:00\",\"end\":\"2026-12-12T06:42:06+00:00\",\"step_seconds\":5.0,\"request_rate_per_s\":{\"latest\":0.0,\"max\":0.10911670031098261,\"mean\":0.09773344285552324,\"points\":[[\"05:12:06\",0.0909],[\"05:14:16\",0.0909],[\"05:16:26\",0.1091],[\"05:18:41\",0.0909],[\"05:20:51\",0.1091],[\"05:23:06\",0.0909],[\"05:25:16\",0.1091],[\"05:27:26\",0.0909],[\"05:29:41\",0.1091],[\"05:31:51\",0.1091],[\"05:34:06\",0.1091],[\"05:36:16\",0.1091],[\"05:38:26\",0.0909],[\"05:40:41\",0.1091],[\"05:42:51\",0.1091],[\"05:45:06\",0.1091],[\"05:47:16\",0.1091],[\"05:49:26\",0.0909],[\"05:51:41\",0.1091],[\"05:53:51\",0.0909],[\"05:56:06\",0.1091],[\"05:58:16\",0.0909],[\"06:00:26\",0.0909],[\"06:02:41\",0.1091],[\"06:04:51\",0.0909],[\"06:07:06\",0.1091],[\"06:09:16\",0.1091],[\"06:11:26\",0.0909],[\"06:13:41\",0.1091],[\"06:18:01\",0.0]]},\"error_pct_5xx\":{\"latest\":0.0,\"max\":0.0,\"mean\":0.0,\"points\":[[\"05:12:06\",0.0],[\"05:14:16\",0.0],[\"05:16:26\",0.0],[\"05:18:41\",0.0],[\"05:20:51\",0.0],[\"05:23:06\",0.0],[\"05:25:16\",0.0],[\"05:27:26\",0.0],[\"05:29:41\",0.0],[\"05:31:51\",0.0],[\"05:34:06\",0.0],[\"05:36:16\",0.0],[\"05:38:26\",0.0],[\"05:40:41\",0.0],[\"05:42:51\",0.0],[\"05:45:06\",0.0],[\"05:47:16\",0.0],[\"05:49:26\",0.0],[\"05:51:41\",0.0],[\"05:53:51\",0.0],[\"05:56:06\",0.0],[\"05:58:16\",0.0],[\"06:00:26\",0.0],[\"06:02:41\",0.0],[\"06:04:51\",0.0],[\"06:07:06\",0.0],[\"06:09:16\",0.0],[\"06:11:26\",0.0],[\"06:13:41\",0.0],[\"06:18:01\",null]]},\"p99_seconds\":{\"latest\":0.00995,\"max\":0.02425,\"mean\":0.00704778761061947,\"points\":[[\"05:12:06\",0.005],[\"05:14:16\",0.005],[\"05:16:26\",0.005],[\"05:18:41\",0.005],[\"05:20:51\",0.0098],[\"05:23:06\",0.0097],[\"05:25:16\",0.0097],[\"05:27:26\",0.005],[\"05:29:41\",0.0097],[\"05:31:51\",0.005],[\"05:34:06\",0.005],[\"05:36:16\",0.005],[\"05:38:26\",0.005],[\"05:40:41\",0.005],[\"05:42:51\",0.005],[\"05:45:06\",0.0049],[\"05:47:16\",0.0097],[\"05:49:26\",0.005],[\"05:51:41\",0.0098],[\"05:53:51\",0.005],[\"05:56:06\",0.005],[\"05:58:16\",0.005],[\"06:00:26\",0.005],[\"06:02:41\",0.005],[\"06:04:51\",0.005],[\"06:07:06\",0.0097],[\"06:09:16\",0.005],[\"06:11:26\",0.005],[\"06:13:41\",0.0097],[\"06:18:01\",null]]}}",
+   "is_error": false
+  },
+  {
+   "tool": "blame",
+   "args": {
+    "path": "samples/shop/app.py",
+    "release": null,
+    "end_line": 81,
+    "start_line": 75
+   },
+   "output": "{\"release\":\"0ff375c728dd458fd0d7679c571a8f7b5c5ffe14\",\"path\":\"samples/shop/app.py\",\"lines\":[{\"line\":75,\"sha\":\"2f630daefeb9\",\"code\":\"# --- payment -----------------------------------------------------------------------------------\"},{\"line\":76,\"sha\":\"2f630daefeb9\",\"code\":\"\"},{\"line\":77,\"sha\":\"2f630daefeb9\",\"code\":\"def charge_card(order_id: int, amount: float, card: str) -> str:\"},{\"line\":78,\"sha\":\"2f630daefeb9\",\"code\":\"    settings = CONFIG[\\\"payment\\\"]\"},{\"line\":79,\"sha\":\"2f630daefeb9\",\"code\":\"    timeout = settings[\\\"timeout_s\\\"]\"},{\"line\":80,\"sha\":\"2f630daefeb9\",\"code\":\"    payment_log.info(\\\"order_id=%d Charging %.2f %s via %s (timeout %.1fs)\\\",\"},{\"line\":81,\"sha\":\"2f630daefeb9\",\"code\":\"                     order_id, amount, CONFIG[\\\"shop\\\"][\\\"currency\\\"], settings[\\\"gateway\\\"], timeout)\"}],\"commits\":{\"2f630daefeb9\":{\"author\":\"harshPareek-git\",\"summary\":\"RCA-16: sample shop service (v1, working)\",\"time\":\"2026-12-09T20:16:34+00:00\"}}}",
+   "is_error": false
+  },
+  {
+   "tool": "get_symbol",
+   "args": {
+    "path": null,
+    "symbol": "samples/shop/app.py::charge_card",
+    "release": null,
+    "end_line": null,
+    "start_line": 1
+   },
+   "output": "{\"release\":\"0ff375c728dd458fd0d7679c571a8f7b5c5ffe14\",\"path\":\"samples/shop/app.py\",\"start_line\":77,\"end_line\":86,\"lines\":[\"def charge_card(order_id: int, amount: float, card: str) -> str:\",\"    settings = CONFIG[\\\"payment\\\"]\",\"    timeout = settings[\\\"timeout_s\\\"]\",\"    payment_log.info(\\\"order_id=%d Charging %.2f %s via %s (timeout %.1fs)\\\",\",\"                     order_id, amount, CONFIG[\\\"shop\\\"][\\\"currency\\\"], settings[\\\"gateway\\\"], timeout)\",\"    if random.random() < settings[\\\"decline_rate\\\"]:\",\"        raise PaymentDeclined(f\\\"card ending {card[-4:]} declined\\\")\",\"    receipt = f\\\"rcpt-{order_id}\\\"\",\"    payment_log.info(\\\"order_id=%d Charged ok receipt=%s\\\", order_id, receipt)\",\"    return receipt\"]}",
+   "is_error": false
+  }
+ ],
+ "recorded_at": "2026-12-12T06:17:11.080688Z",
+ "recorded_with": "heuristic"
+}

@@ -69,7 +69,7 @@ async def test_the_heuristic_baseline_solves_the_recorded_v2_incident(evaldb):
     settings, factory, driver = evaldb
     score = await run_case(v2_case(), "heuristic", settings, factory, driver)
     assert (score.status, score.root_cause, score.commit_hit, score.function_hit) == ("done", 1.0, True, True)
-    assert score.citations_valid and score.replay_misses == 0 and score.tool_calls == 7 and score.cost_usd == 0
+    assert score.citations_valid and score.replay_misses == 0 and score.tool_calls == 8 and score.cost_usd == 0
 
 
 async def test_a_wrong_answer_scores_lower(evaldb):
@@ -108,3 +108,31 @@ def test_the_score_table():
     lines = out.splitlines()
     assert lines[0].split()[:4] == ["case", "model", "status", "root"] and len(lines) == 5
     assert " NO " in lines[3] and lines[4].startswith("MEAN") and "0.50" in lines[4] and "1/2" in lines[4]
+
+
+def _score(case: str, root: float, valid: bool = True, status: str = "done") -> Score:
+    return Score(case=case, model="heuristic", status=status, stop_reason="end_turn", commit_hit=root > 0,
+                 function_hit=None, root_cause=root, citations_valid=valid, tool_calls=7, replay_misses=0, turns=4,
+                 cost_usd=0.0, seconds=0.1)
+
+
+def test_the_gate_flags_regressions_only(tmp_path):
+    from rca.evals.gate import compare, load_baseline, markdown, write_baseline
+
+    path = tmp_path / "baseline.json"
+    write_baseline([_score("a", 1.0), _score("b", 0.5), _score("c", 0.0, valid=False), _score("gone", 1.0)],
+                   "heuristic", path)
+    baseline = load_baseline(path)
+    assert all(s.seconds == 0 for s in baseline.scores)  # no timing noise in git
+    now = [_score("a", 0.5), _score("b", 1.0), _score("c", 0.0, valid=False), _score("new", 0.0)]
+    deltas = {d.case: d for d in compare(now, baseline)}
+    assert deltas["a"].regressions == ["root cause 1.00 -> 0.50"]
+    assert deltas["b"].regressions == [] and deltas["c"].regressions == []  # better; still bad, not worse
+    assert deltas["gone"].regressions == ["missing from this run"] and deltas["new"].regressions == []
+    assert compare(now, baseline, tolerance=0.5, only={"a"})[0].regressions == []  # within tolerance
+    worse = compare([_score("a", 1.0, valid=False, status="incomplete")], baseline, only={"a"})[0]
+    assert worse.regressions == ["citations no longer valid", "status incomplete"]
+    report = markdown(list(deltas.values()), "claude-opus-5-5", baseline.model)
+    assert "**FAIL**: 2 regression(s) in 5 case(s)" in report
+    assert "| a | 1.00 | 0.50 | -0.50 | valid | root cause 1.00 -> 0.50 |" in report
+    assert "| new | – | 0.00 | new |" in report and "| **mean** | 0.62 | 0.38 | -0.25 |" in report

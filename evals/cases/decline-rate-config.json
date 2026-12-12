@@ -1,0 +1,405 @@
+{
+ "name": "decline-rate-config",
+ "description": "kind: shop-v5 (payment: use fakepay sandbox's decline rate)",
+ "incident": {
+  "title": "kind: spike in declined payments",
+  "service": "shop",
+  "started_at": "2026-12-12T05:55:26+00:00"
+ },
+ "context_pack": {
+  "errors": {
+   "last": "2026-12-12T05:51:10.545425Z",
+   "first": "2026-12-12T05:49:31.634677Z",
+   "lines": 70,
+   "templates": [
+    {
+     "line": 104,
+     "path": "samples/shop/app.py",
+     "count": 70,
+     "symbol": "samples/shop/app.py::place_order",
+     "template": "order_id=%d Checkout failed"
+    }
+   ],
+   "truncated": false,
+   "unmatched": 0,
+   "tracebacks": [
+    {
+     "count": 70,
+     "sample": "2026-12-12 05:49:31 ERROR [checkout] order_id=1001 Checkout failed\nTraceback (most recent call last):\n  File \"/app/app.py\", line 107, in place_order\n    receipt = charge_card(order_id, total, card)\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/app/app.py\", line 93, in charge_card\n    confirm_charge(order_id, timeout)\n  File \"/app/app.py\", line 83, in confirm_charge\n    raise TimeoutError(f\"fakepay did not confirm order {order_id} within {timeout / 10:.1f}s\")\nTimeoutError: fakepay did not confirm order 1001 within 0.2s",
+     "culprit": "samples/shop/app.py::charge_card",
+     "message": "fakepay did not confirm order 1001 within 0.2s",
+     "exception": "TimeoutError",
+     "culprit_line": 83
+    }
+   ]
+  },
+  "window": {
+   "end": "2026-12-12T05:56:57.334351Z",
+   "start": "2026-12-12T05:45:26Z"
+  },
+  "release": {
+   "sha": "591a889d6b19b46c2f53e11933e397707c94f54d",
+   "refs": [
+    "shop-v5"
+   ],
+   "time": "2026-12-12T05:55:11+00:00"
+  },
+  "built_at": "2026-12-12T05:56:57.334351Z",
+  "incident": {
+   "id": "1d7b3a73-7402-4696-882d-5d1448dc82d8",
+   "title": "kind: spike in declined payments",
+   "service": "shop",
+   "started_at": "2026-12-12T05:55:26+00:00"
+  },
+  "suspects": [
+   {
+    "path": "samples/shop/app.py",
+    "rank": 1,
+    "score": 10.033,
+    "symbol": "samples/shop/app.py::charge_card",
+    "commits": [
+     {
+      "sha": "2f630daefeb928fef5e0bdb4f88b4ba330ed34b5",
+      "time": "2026-12-10T01:46:34+05:30",
+      "lines": [
+       77,
+       78,
+       79,
+       80,
+       81,
+       82,
+       83,
+       84,
+       85,
+       86
+      ],
+      "author": "harshPareek-git",
+      "message": "RCA-16: sample shop service (v1, working)"
+     }
+    ],
+    "reasons": [
+     "raised in 70 error line(s): TimeoutError: fakepay did not confirm order 1001 within 0.2s (line 83)",
+     "neighbour place_order logs 70 error line(s): \"order_id=%d Checkout failed\"",
+     "neighbour place_order on the stack of 140 error line(s): TimeoutError: fakepay did not confirm order 1001 within 0.2s (line 107)",
+     "changed in an earlier release in the lookback window"
+    ],
+    "release": "2f630daefeb928fef5e0bdb4f88b4ba330ed34b5",
+    "end_line": 86,
+    "start_line": 77
+   },
+   {
+    "path": "samples/shop/app.py",
+    "rank": 2,
+    "score": 9.397,
+    "symbol": "samples/shop/app.py::place_order",
+    "commits": [
+     {
+      "sha": "2f630daefeb928fef5e0bdb4f88b4ba330ed34b5",
+      "time": "2026-12-10T01:46:34+05:30",
+      "lines": [
+       91,
+       92,
+       93,
+       94,
+       95,
+       96,
+       97,
+       98,
+       99,
+       100,
+       101,
+       102,
+       103,
+       104,
+       105,
+       106,
+       107
+      ],
+      "author": "harshPareek-git",
+      "message": "RCA-16: sample shop service (v1, working)"
+     }
+    ],
+    "reasons": [
+     "logs 70 error line(s): \"order_id=%d Checkout failed\"",
+     "on the stack of 140 error line(s): TimeoutError: fakepay did not confirm order 1001 within 0.2s (line 107)",
+     "neighbour charge_card raised in 70 error line(s): TimeoutError: fakepay did not confirm order 1001 within 0.2s (line 83)",
+     "changed in an earlier release in the lookback window"
+    ],
+    "release": "2f630daefeb928fef5e0bdb4f88b4ba330ed34b5",
+    "end_line": 107,
+    "start_line": 91
+   },
+   {
+    "path": "samples/shop/app.py",
+    "rank": 3,
+    "score": 3.556,
+    "symbol": "samples/shop/app.py::PaymentDeclined",
+    "commits": [
+     {
+      "sha": "2f630daefeb928fef5e0bdb4f88b4ba330ed34b5",
+      "time": "2026-12-10T01:46:34+05:30",
+      "lines": [
+       48,
+       49
+      ],
+      "author": "harshPareek-git",
+      "message": "RCA-16: sample shop service (v1, working)"
+     }
+    ],
+    "reasons": [
+     "neighbour charge_card raised in 70 error line(s): TimeoutError: fakepay did not confirm order 1001 within 0.2s (line 83)",
+     "changed in an earlier release in the lookback window"
+    ],
+    "release": "2f630daefeb928fef5e0bdb4f88b4ba330ed34b5",
+    "end_line": 49,
+    "start_line": 48
+   },
+   {
+    "path": "samples/shop/app.py",
+    "rank": 4,
+    "score": 2.92,
+    "symbol": "samples/shop/app.py::checkout",
+    "commits": [
+     {
+      "sha": "2f630daefeb928fef5e0bdb4f88b4ba330ed34b5",
+      "time": "2026-12-10T01:46:34+05:30",
+      "lines": [
+       125,
+       126,
+       127,
+       128,
+       129,
+       130,
+       131,
+       132,
+       133,
+       134,
+       135,
+       136,
+       137
+      ],
+      "author": "harshPareek-git",
+      "message": "RCA-16: sample shop service (v1, working)"
+     }
+    ],
+    "reasons": [
+     "neighbour place_order logs 70 error line(s): \"order_id=%d Checkout failed\"",
+     "neighbour place_order on the stack of 140 error line(s): TimeoutError: fakepay did not confirm order 1001 within 0.2s (line 107)",
+     "changed in an earlier release in the lookback window"
+    ],
+    "release": "2f630daefeb928fef5e0bdb4f88b4ba330ed34b5",
+    "end_line": 137,
+    "start_line": 125
+   },
+   {
+    "path": "samples/shop/app.py",
+    "rank": 5,
+    "score": 2.92,
+    "symbol": "samples/shop/app.py::release_stock",
+    "commits": [
+     {
+      "sha": "2f630daefeb928fef5e0bdb4f88b4ba330ed34b5",
+      "time": "2026-12-10T01:46:34+05:30",
+      "lines": [
+       69,
+       70,
+       71,
+       72
+      ],
+      "author": "harshPareek-git",
+      "message": "RCA-16: sample shop service (v1, working)"
+     }
+    ],
+    "reasons": [
+     "neighbour place_order logs 70 error line(s): \"order_id=%d Checkout failed\"",
+     "neighbour place_order on the stack of 140 error line(s): TimeoutError: fakepay did not confirm order 1001 within 0.2s (line 107)",
+     "changed in an earlier release in the lookback window"
+    ],
+    "release": "2f630daefeb928fef5e0bdb4f88b4ba330ed34b5",
+    "end_line": 72,
+    "start_line": 69
+   },
+   {
+    "path": "samples/shop/app.py",
+    "rank": 6,
+    "score": 2.92,
+    "symbol": "samples/shop/app.py::reserve_stock",
+    "commits": [
+     {
+      "sha": "2f630daefeb928fef5e0bdb4f88b4ba330ed34b5",
+      "time": "2026-12-10T01:46:34+05:30",
+      "lines": [
+       58,
+       59,
+       60,
+       61,
+       62,
+       63,
+       64,
+       65,
+       66
+      ],
+      "author": "harshPareek-git",
+      "message": "RCA-16: sample shop service (v1, working)"
+     }
+    ],
+    "reasons": [
+     "neighbour place_order logs 70 error line(s): \"order_id=%d Checkout failed\"",
+     "neighbour place_order on the stack of 140 error line(s): TimeoutError: fakepay did not confirm order 1001 within 0.2s (line 107)",
+     "changed in an earlier release in the lookback window"
+    ],
+    "release": "2f630daefeb928fef5e0bdb4f88b4ba330ed34b5",
+    "end_line": 66,
+    "start_line": 58
+   }
+  ],
+  "timeline": [
+   {
+    "kind": "deployment",
+    "time": "2026-12-11T09:00:00+00:00",
+    "summary": "deployment recorded (prod): shop-v2 (f590dc1)"
+   },
+   {
+    "kind": "config",
+    "time": "2026-12-11T17:08:41+00:00",
+    "summary": "configmap shop-config: first recorded version"
+   },
+   {
+    "kind": "config",
+    "time": "2026-12-11T17:11:25+00:00",
+    "summary": "configmap shop-config changed: config.toml: -decline_rate = 0.1        # share of cards the fake gateway declines; config.toml: +decline_rate = 0.12       # share of cards the fake gateway declines"
+   },
+   {
+    "kind": "rollout",
+    "time": "2026-12-11T17:12:29+00:00",
+    "summary": "rollout rev 4: v2 (f590dc1) [shop v2 again]"
+   },
+   {
+    "kind": "config",
+    "time": "2026-12-11T17:20:36+00:00",
+    "summary": "configmap shop-config changed: config.toml: -decline_rate = 0.12       # share of cards the fake gateway declines; config.toml: +decline_rate = 0.15       # share of cards the fake gateway declines"
+   },
+   {
+    "kind": "config",
+    "time": "2026-12-12T05:48:17+00:00",
+    "summary": "configmap shop-config changed: config.toml: -decline_rate = 0.15       # share of cards the fake gateway declines; config.toml: +decline_rate = 0.1        # share of cards the fake gateway declines"
+   },
+   {
+    "kind": "rollout",
+    "time": "2026-12-12T05:49:14+00:00",
+    "summary": "rollout rev 6: v2 -> v3 (f590dc1 -> 4730d7b) [shop v3]"
+   },
+   {
+    "kind": "deployment",
+    "time": "2026-12-12T05:49:26+00:00",
+    "summary": "deployment recorded (prod): shop-v3 (4730d7b)"
+   },
+   {
+    "kind": "errors",
+    "time": "2026-12-12T05:49:31.634677+00:00",
+    "summary": "first error: 2026-12-12 05:49:31 ERROR [checkout] order_id=1001 Checkout failed",
+    "minutes_after_last_rollout": 0.1
+   },
+   {
+    "kind": "rollout",
+    "time": "2026-12-12T05:52:12+00:00",
+    "summary": "rollout rev 8: v3 -> v4 (4730d7b -> abdcd26) [shop v4]"
+   },
+   {
+    "kind": "deployment",
+    "time": "2026-12-12T05:52:14+00:00",
+    "summary": "deployment recorded (prod): shop-v4 (abdcd26)"
+   },
+   {
+    "kind": "rollout",
+    "time": "2026-12-12T05:54:06+00:00",
+    "summary": "rollout rev 9: v4 -> v1 (abdcd26 -> 2f630da) [shop v1 (reset)]"
+   },
+   {
+    "kind": "rollout",
+    "time": "2026-12-12T05:55:04+00:00",
+    "summary": "rollout rev 10: v1 -> v5 (2f630da -> 591a889) [shop v5]"
+   },
+   {
+    "kind": "config",
+    "time": "2026-12-12T05:55:04+00:00",
+    "summary": "configmap shop-config changed: config.toml: -decline_rate = 0.1        # share of cards the fake gateway declines; config.toml: +decline_rate = 0.7        # share of cards the fake gateway declines"
+   },
+   {
+    "kind": "deployment",
+    "time": "2026-12-12T05:55:11+00:00",
+    "summary": "deployment recorded (prod): shop-v5 (591a889)"
+   }
+  ],
+  "warnings": [],
+  "changed_without_errors": [
+   "samples/shop/app.py",
+   "samples/shop/app.py::CheckoutRequest",
+   "samples/shop/app.py::OutOfStock",
+   "samples/shop/app.py::confirm_charge",
+   "samples/shop/app.py::health",
+   "samples/shop/app.py::setup_logging",
+   "samples/shop/traffic.py",
+   "samples/shop/traffic.py::main"
+  ]
+ },
+ "expected": {
+  "commit": "591a889d6b19",
+  "function": null,
+  "notes": "A config-only change: no code is at fault; declines are logged as warnings, not errors."
+ },
+ "responses": [
+  {
+   "tool": "search_logs",
+   "args": {
+    "limit": 5,
+    "logql": "{service=\"shop\", level=\"ERROR\"}",
+    "minutes_after": 2,
+    "minutes_before": 0
+   },
+   "output": "{\"query\":\"{service=\\\"shop\\\", level=\\\"ERROR\\\"}\",\"start\":\"2026-12-12T05:55:26+00:00\",\"end\":\"2026-12-12T05:57:26+00:00\",\"truncated\":false,\"lines\":[]}",
+   "is_error": false
+  },
+  {
+   "tool": "search_logs",
+   "args": {
+    "limit": 40,
+    "logql": "{service=\"shop\"}",
+    "minutes_after": 2,
+    "minutes_before": 0
+   },
+   "output": "{\"query\":\"{service=\\\"shop\\\"}\",\"start\":\"2026-12-12T05:55:26+00:00\",\"end\":\"2026-12-12T05:57:26+00:00\",\"truncated\":true,\"lines\":[{\"time\":\"2026-12-12T05:55:26.124779+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"INFO\",\"level\":\"INFO\",\"logger\":\"uvicorn.access\",\"pod\":\"shop-6478d96ff8-mkdqs\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v5\"},\"line\":\"2026-12-12 05:55:26 INFO  [uvicorn.access] 10.244.0.1:41530 - \\\"GET /health HTTP/1.1\\\" 200\"},{\"time\":\"2026-12-12T05:55:26.499498+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"INFO\",\"level\":\"INFO\",\"logger\":\"checkout\",\"pod\":\"shop-6478d96ff8-ztppp\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v5\"},\"line\":\"2026-12-12 05:55:26 INFO  [checkout] order_id=1011 Checkout started items={'tshirt': 3, 'mug': 2} total=84.00\"},{\"time\":\"2026-12-12T05:55:26.499537+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"INFO\",\"level\":\"INFO\",\"logger\":\"inventory\",\"pod\":\"shop-6478d96ff8-ztppp\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v5\"},\"line\":\"2026-12-12 05:55:26 INFO  [inventory] order_id=1011 Reserved {'tshirt': 3, 'mug': 2} for 300s\"},{\"time\":\"2026-12-12T05:55:26.499545+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"INFO\",\"level\":\"INFO\",\"logger\":\"payment\",\"pod\":\"shop-6478d96ff8-ztppp\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v5\"},\"line\":\"2026-12-12 05:55:26 INFO  [payment] order_id=1011 Charging 84.00 USD via fakepay (timeout 2.0s)\"},{\"time\":\"2026-12-12T05:55:26.499579+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"INFO\",\"level\":\"INFO\",\"logger\":\"payment\",\"pod\":\"shop-6478d96ff8-ztppp\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v5\"},\"line\":\"2026-12-12 05:55:26 INFO  [payment] order_id=1011 Charged ok receipt=rcpt-1011\"},{\"time\":\"2026-12-12T05:55:26.499590+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"INFO\",\"level\":\"INFO\",\"logger\":\"checkout\",\"pod\":\"shop-6478d96ff8-ztppp\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v5\"},\"line\":\"2026-12-12 05:55:26 INFO  [checkout] order_id=1011 Order placed receipt=rcpt-1011\"},{\"time\":\"2026-12-12T05:55:26.500469+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"INFO\",\"level\":\"INFO\",\"logger\":\"uvicorn.access\",\"pod\":\"shop-6478d96ff8-ztppp\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v5\"},\"line\":\"2026-12-12 05:55:26 INFO  [uvicorn.access] 127.0.0.1:47124 - \\\"POST /checkout HTTP/1.1\\\" 200\"},{\"time\":\"2026-12-12T05:55:26.503257+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"INFO\",\"level\":\"INFO\",\"logger\":\"checkout\",\"pod\":\"shop-6478d96ff8-ztppp\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v5\"},\"line\":\"2026-12-12 05:55:26 INFO  [checkout] order_id=1012 Checkout started items={'tshirt': 1, 'mug': 2} total=44.00\"},{\"time\":\"2026-12-12T05:55:26.503271+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"INFO\",\"level\":\"INFO\",\"logger\":\"inventory\",\"pod\":\"shop-6478d96ff8-ztppp\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v5\"},\"line\":\"2026-12-12 05:55:26 INFO  [inventory] order_id=1012 Reserved {'tshirt': 1, 'mug': 2} for 300s\"},{\"time\":\"2026-12-12T05:55:26.503273+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"INFO\",\"level\":\"INFO\",\"logger\":\"payment\",\"pod\":\"shop-6478d96ff8-ztppp\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v5\"},\"line\":\"2026-12-12 05:55:26 INFO  [payment] order_id=1012 Charging 44.00 USD via fakepay (timeout 2.0s)\"},{\"time\":\"2026-12-12T05:55:26.503392+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"INFO\",\"level\":\"INFO\",\"logger\":\"payment\",\"pod\":\"shop-6478d96ff8-ztppp\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v5\"},\"line\":\"2026-12-12 05:55:26 INFO  [payment] order_id=1012 Charged ok receipt=rcpt-1012\"},{\"time\":\"2026-12-12T05:55:26.503436+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"INFO\",\"level\":\"INFO\",\"logger\":\"checkout\",\"pod\":\"shop-6478d96ff8-ztppp\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v5\"},\"line\":\"2026-12-12 05:55:26 INFO  [checkout] order_id=1012 Order placed receipt=rcpt-1012\"},{\"time\":\"2026-12-12T05:55:26.503822+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"INFO\",\"level\":\"INFO\",\"logger\":\"uvicorn.access\",\"pod\":\"shop-6478d96ff8-ztppp\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v5\"},\"line\":\"2026-12-12 05:55:26 INFO  [uvicorn.access] 127.0.0.1:47124 - \\\"POST /checkout HTTP/1.1\\\" 200\"},{\"time\":\"2026-12-12T05:55:28.708274+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"INFO\",\"level\":\"INFO\",\"logger\":\"checkout\",\"pod\":\"shop-6478d96ff8-ztppp\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v5\"},\"line\":\"2026-12-12 05:55:28 INFO  [checkout] order_id=1013 Checkout started items={'mug': 3} total=36.00\"},{\"time\":\"2026-12-12T05:55:28.708345+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"INFO\",\"level\":\"INFO\",\"logger\":\"inventory\",\"pod\":\"shop-6478d96ff8-ztppp\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v5\"},\"line\":\"2026-12-12 05:55:28 INFO  [inventory] order_id=1013 Reserved {'mug': 3} for 300s\"},{\"time\":\"2026-12-12T05:55:28.708351+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"INFO\",\"level\":\"INFO\",\"logger\":\"payment\",\"pod\":\"shop-6478d96ff8-ztppp\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v5\"},\"line\":\"2026-12-12 05:55:28 INFO  [payment] order_id=1013 Charging 36.00 USD via fakepay (timeout 2.0s)\"},{\"time\":\"2026-12-12T05:55:28.708444+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"INFO\",\"level\":\"INFO\",\"logger\":\"inventory\",\"pod\":\"shop-6478d96ff8-ztppp\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v5\"},\"line\":\"2026-12-12 05:55:28 INFO  [inventory] order_id=1013 Released reservation {'mug': 3}\"},{\"time\":\"2026-12-12T05:55:28.708472+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"WARNING\",\"level\":\"WARNING\",\"logger\":\"checkout\",\"pod\":\"shop-6478d96ff8-ztppp\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v5\"},\"line\":\"2026-12-12 05:55:28 WARNING [checkout] order_id=1013 Payment declined: card ending 4215 declined\"},{\"time\":\"2026-12-12T05:55:28.708809+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"INFO\",\"level\":\"INFO\",\"logger\":\"uvicorn.access\",\"pod\":\"shop-6478d96ff8-ztppp\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v5\"},\"line\":\"2026-12-12 05:55:28 INFO  [uvicorn.access] 127.0.0.1:47134 - \\\"POST /checkout HTTP/1.1\\\" 402\"},{\"time\":\"2026-12-12T05:55:28.711931+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"INFO\",\"level\":\"INFO\",\"logger\":\"checkout\",\"pod\":\"shop-6478d96ff8-ztppp\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v5\"},\"line\":\"2026-12-12 05:55:28 INFO  [checkout] order_id=1014 Checkout started items={'tshirt': 3, 'mug': 1} total=72.00\"},{\"time\":\"2026-12-12T05:55:28.711944+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"INFO\",\"level\":\"INFO\",\"logger\":\"inventory\",\"pod\":\"shop-6478d96ff8-ztppp\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v5\"},\"line\":\"2026-12-12 05:55:28 INFO  [inventory] order_id=1014 Reserved {'tshirt': 3, 'mug': 1} for 300s\"},{\"time\":\"2026-12-12T05:55:28.711946+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"INFO\",\"level\":\"INFO\",\"logger\":\"payment\",\"pod\":\"shop-6478d96ff8-ztppp\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v5\"},\"line\":\"2026-12-12 05:55:28 INFO  [payment] order_id=1014 Charging 72.00 USD via fakepay (timeout 2.0s)\"},{\"time\":\"2026-12-12T05:55:28.711950+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"INFO\",\"level\":\"INFO\",\"logger\":\"inventory\",\"pod\":\"shop-6478d96ff8-ztppp\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v5\"},\"line\":\"2026-12-12 05:55:28 INFO  [inventory] order_id=1014 Released reservation {'tshirt': 3, 'mug': 1}\"},{\"time\":\"2026-12-12T05:55:28.711951+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"WARNING\",\"level\":\"WARNING\",\"logger\":\"checkout\",\"pod\":\"shop-6478d96ff8-ztppp\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v5\"},\"line\":\"2026-12-12 05:55:28 WARNING [checkout] order_id=1014 Payment declined: card ending 6968 declined\"},{\"time\":\"2026-12-12T05:55:28.712271+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"INFO\",\"level\":\"INFO\",\"logger\":\"uvicorn.access\",\"pod\":\"shop-6478d96ff8-ztppp\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v5\"},\"\n... [truncated: 4865 more characters; narrow the query]",
+   "is_error": false
+  },
+  {
+   "tool": "rollout_history",
+   "args": {
+    "deployment": null
+   },
+   "output": "{\"deployment\":\"shop\",\"revisions\":[{\"revision\":4,\"tags\":[\"v2\"],\"images\":{\"shop\":\"rca-shop:v2\"},\"created_at\":\"2026-12-11T17:12:29+00:00\",\"replicas\":0,\"ready_replicas\":0,\"change_cause\":\"shop v2 again\",\"current\":false,\"configmaps\":[\"shop-config\"]},{\"revision\":6,\"tags\":[\"v3\"],\"images\":{\"shop\":\"rca-shop:v3\"},\"created_at\":\"2026-12-12T05:49:14+00:00\",\"replicas\":0,\"ready_replicas\":0,\"change_cause\":\"shop v3\",\"current\":false,\"configmaps\":[\"shop-config\"]},{\"revision\":8,\"tags\":[\"v4\"],\"images\":{\"shop\":\"rca-shop:v4\"},\"created_at\":\"2026-12-12T05:52:12+00:00\",\"replicas\":0,\"ready_replicas\":0,\"change_cause\":\"shop v4\",\"current\":false,\"configmaps\":[\"shop-config\"]},{\"revision\":10,\"tags\":[\"v5\"],\"images\":{\"shop\":\"rca-shop:v5\"},\"created_at\":\"2026-12-12T05:55:04+00:00\",\"replicas\":0,\"ready_replicas\":0,\"change_cause\":\"shop v5\",\"current\":false,\"configmaps\":[\"shop-config\"]},{\"revision\":12,\"tags\":[\"v6\"],\"images\":{\"shop\":\"rca-shop:v6\"},\"created_at\":\"2026-12-12T05:57:46+00:00\",\"replicas\":0,\"ready_replicas\":0,\"change_cause\":\"shop v6\",\"current\":false,\"configmaps\":[\"shop-config\"]},{\"revision\":14,\"tags\":[\"v7\"],\"images\":{\"shop\":\"rca-shop:v7\"},\"created_at\":\"2026-12-12T06:00:34+00:00\",\"replicas\":0,\"ready_replicas\":0,\"change_cause\":\"shop v7\",\"current\":false,\"configmaps\":[\"shop-config\"]},{\"revision\":16,\"tags\":[\"v8\"],\"images\":{\"shop\":\"rca-shop:v8\"},\"created_at\":\"2026-12-12T06:03:21+00:00\",\"replicas\":0,\"ready_replicas\":0,\"change_cause\":\"shop v8\",\"current\":false,\"configmaps\":[\"shop-config\"]},{\"revision\":18,\"tags\":[\"v9\"],\"images\":{\"shop\":\"rca-shop:v9\"},\"created_at\":\"2026-12-12T06:06:09+00:00\",\"replicas\":0,\"ready_replicas\":0,\"change_cause\":\"shop v9\",\"current\":false,\"configmaps\":[\"shop-config\"]},{\"revision\":20,\"tags\":[\"v10\"],\"images\":{\"shop\":\"rca-shop:v10\"},\"created_at\":\"2026-12-12T06:09:04+00:00\",\"replicas\":0,\"ready_replicas\":0,\"change_cause\":\"shop v10\",\"current\":false,\"configmaps\":[\"shop-config\"]},{\"revision\":22,\"tags\":[\"v11\"],\"images\":{\"shop\":\"rca-shop:v11\"},\"created_at\":\"2026-12-12T06:11:49+00:00\",\"replicas\":0,\"ready_replicas\":0,\"change_cause\":\"shop v11\",\"current\":false,\"configmaps\":[\"shop-config\"]},{\"revision\":23,\"tags\":[\"v1\"],\"images\":{\"shop\":\"rca-shop:v1\"},\"created_at\":\"2026-12-11T17:08:41+00:00\",\"replicas\":2,\"ready_replicas\":2,\"change_cause\":\"shop v1 (reset)\",\"current\":true,\"configmaps\":[\"shop-config\"]}]}",
+   "is_error": false
+  },
+  {
+   "tool": "k8s_events",
+   "args": {
+    "involved": null,
+    "minutes_after": 30,
+    "warnings_only": false,
+    "minutes_before": 60
+   },
+   "output": "{\"start\":\"2026-12-12T04:55:26+00:00\",\"end\":\"2026-12-12T06:25:26+00:00\",\"count\":295,\"events\":[{\"time\":\"2026-12-12T06:13:41+00:00\",\"type\":\"Normal\",\"reason\":\"Killing\",\"object\":\"Pod/shop-7b5c56fdbf-ssbdb\",\"message\":\"Stopping container shop\",\"count\":1},{\"time\":\"2026-12-12T06:13:41+00:00\",\"type\":\"Normal\",\"reason\":\"SuccessfulDelete\",\"object\":\"ReplicaSet/shop-7b5c56fdbf\",\"message\":\"Deleted pod: shop-7b5c56fdbf-ssbdb\",\"count\":1},{\"time\":\"2026-12-12T06:13:40.180946+00:00\",\"type\":\"Normal\",\"reason\":\"Scheduled\",\"object\":\"Pod/shop-58c5bcdffd-znxv9\",\"message\":\"Successfully assigned shop/shop-58c5bcdffd-znxv9 to rca-control-plane\",\"count\":1},{\"time\":\"2026-12-12T06:13:40+00:00\",\"type\":\"Normal\",\"reason\":\"Pulled\",\"object\":\"Pod/shop-58c5bcdffd-znxv9\",\"message\":\"Container image \\\"rca-shop:v1\\\" already present on machine and can be accessed by the pod\",\"count\":1},{\"time\":\"2026-12-12T06:13:40+00:00\",\"type\":\"Normal\",\"reason\":\"Created\",\"object\":\"Pod/shop-58c5bcdffd-znxv9\",\"message\":\"Container created\",\"count\":1},{\"time\":\"2026-12-12T06:13:40+00:00\",\"type\":\"Normal\",\"reason\":\"Started\",\"object\":\"Pod/shop-58c5bcdffd-znxv9\",\"message\":\"Container started\",\"count\":1},{\"time\":\"2026-12-12T06:13:40+00:00\",\"type\":\"Warning\",\"reason\":\"Unhealthy\",\"object\":\"Pod/shop-58c5bcdffd-znxv9\",\"message\":\"Readiness probe failed: Get \\\"http://10.244.0.59:8000/health\\\": dial tcp 10.244.0.59:8000: connect: connection refused\",\"count\":1},{\"time\":\"2026-12-12T06:13:40+00:00\",\"type\":\"Normal\",\"reason\":\"Killing\",\"object\":\"Pod/shop-7b5c56fdbf-b2x9n\",\"message\":\"Stopping container shop\",\"count\":1},{\"time\":\"2026-12-12T06:13:40+00:00\",\"type\":\"Normal\",\"reason\":\"SuccessfulDelete\",\"object\":\"ReplicaSet/shop-7b5c56fdbf\",\"message\":\"Deleted pod: shop-7b5c56fdbf-b2x9n\",\"count\":1},{\"time\":\"2026-12-12T06:13:39+00:00\",\"type\":\"Normal\",\"reason\":\"Pulled\",\"object\":\"Pod/shop-58c5bcdffd-xpqct\",\"message\":\"Container image \\\"rca-shop:v1\\\" already present on machine and can be accessed by the pod\",\"count\":1},{\"time\":\"2026-12-12T06:13:39+00:00\",\"type\":\"Normal\",\"reason\":\"Created\",\"object\":\"Pod/shop-58c5bcdffd-xpqct\",\"message\":\"Container created\",\"count\":1},{\"time\":\"2026-12-12T06:13:39+00:00\",\"type\":\"Normal\",\"reason\":\"Started\",\"object\":\"Pod/shop-58c5bcdffd-xpqct\",\"message\":\"Container started\",\"count\":1},{\"time\":\"2026-12-12T06:13:39+00:00\",\"type\":\"Warning\",\"reason\":\"Unhealthy\",\"object\":\"Pod/shop-58c5bcdffd-xpqct\",\"message\":\"Readiness probe failed: Get \\\"http://10.244.0.58:8000/health\\\": dial tcp 10.244.0.58:8000: connect: connection refused\",\"count\":1},{\"time\":\"2026-12-12T06:13:38.626103+00:00\",\"type\":\"Normal\",\"reason\":\"Scheduled\",\"object\":\"Pod/shop-58c5bcdffd-xpqct\",\"message\":\"Successfully assigned shop/shop-58c5bcdffd-xpqct to rca-control-plane\",\"count\":1},{\"time\":\"2026-12-12T06:13:38+00:00\",\"type\":\"Normal\",\"reason\":\"SuccessfulCreate\",\"object\":\"ReplicaSet/shop-58c5bcdffd\",\"message\":\"(combined from similar events): Created pod: shop-58c5bcdffd-xpqct\",\"count\":10},{\"time\":\"2026-12-12T06:13:38+00:00\",\"type\":\"Normal\",\"reason\":\"ScalingReplicaSet\",\"object\":\"Deployment/shop\",\"message\":\"Scaled up replica set shop-58c5bcdffd from 0 to 1\",\"count\":9},{\"time\":\"2026-12-12T06:11:51+00:00\",\"type\":\"Normal\",\"reason\":\"Killing\",\"object\":\"Pod/shop-58c5bcdffd-kgtk8\",\"message\":\"Stopping container shop\",\"count\":1},{\"time\":\"2026-12-12T06:11:51+00:00\",\"type\":\"Normal\",\"reason\":\"Pulled\",\"object\":\"Pod/shop-7b5c56fdbf-b2x9n\",\"message\":\"Container image \\\"rca-shop:v11\\\" already present on machine and can be accessed by the pod\",\"count\":1},{\"time\":\"2026-12-12T06:11:51+00:00\",\"type\":\"Normal\",\"reason\":\"Created\",\"object\":\"Pod/shop-7b5c56fdbf-b2x9n\",\"message\":\"Container created\",\"count\":1},{\"time\":\"2026-12-12T06:11:51+00:00\",\"type\":\"Normal\",\"reason\":\"Started\",\"object\":\"Pod/shop-7b5c56fdbf-b2x9n\",\"message\":\"Container started\",\"count\":1},{\"time\":\"2026-12-12T06:11:51+00:00\",\"type\":\"Warning\",\"reason\":\"Unhealthy\",\"object\":\"Pod/shop-7b5c56fdbf-b2x9n\",\"message\":\"Readiness probe failed: Get \\\"http://10.244.0.57:8000/health\\\": dial tcp 10.244.0.57:8000: connect: connection refused\",\"count\":1},{\"time\":\"2026-12-12T06:11:50.678084+00:00\",\"type\":\"Normal\",\"reason\":\"Scheduled\",\"object\":\"Pod/shop-7b5c56fdbf-b2x9n\",\"message\":\"Successfully assigned shop/shop-7b5c56fdbf-b2x9n to rca-control-plane\",\"count\":1},{\"time\":\"2026-12-12T06:11:50+00:00\",\"type\":\"Normal\",\"reason\":\"Killing\",\"object\":\"Pod/shop-58c5bcdffd-l2xr7\",\"message\":\"Stopping container shop\",\"count\":1},{\"time\":\"2026-12-12T06:11:50+00:00\",\"type\":\"Normal\",\"reason\":\"Created\",\"object\":\"Pod/shop-7b5c56fdbf-ssbdb\",\"message\":\"Container created\",\"count\":1},{\"time\":\"2026-12-12T06:11:50+00:00\",\"type\":\"Normal\",\"reason\":\"Started\",\"object\":\"Pod/shop-7b5c56fdbf-ssbdb\",\"message\":\"Container started\",\"count\":1},{\"time\":\"2026-12-12T06:11:50+00:00\",\"type\":\"Warning\",\"reason\":\"Unhealthy\",\"object\":\"Pod/shop-7b5c56fdbf-ssbdb\",\"message\":\"Readiness probe failed: Get \\\"http://10.244.0.56:8000/health\\\": dial tcp 10.244.0.56:8000: connect: connection refused\",\"count\":1},{\"time\":\"2026-12-12T06:11:50+00:00\",\"type\":\"Normal\",\"reason\":\"SuccessfulCreate\",\"object\":\"ReplicaSet/shop-7b5c56fdbf\",\"message\":\"Created pod: shop-7b5c56fdbf-b2x9n\",\"count\":1},{\"time\":\"2026-12-12T06:11:49.578409+00:00\",\"type\":\"Normal\",\"reason\":\"Scheduled\",\"object\":\"Pod/shop-7b5c56fdbf-ssbdb\",\"message\":\"Successfully assigned shop/shop-7b5c56fdbf-ssbdb to rca-control-plane\",\"count\":1},{\"time\":\"2026-12-12T06:11:49+00:00\",\"type\":\"Normal\",\"reason\":\"Pulled\",\"object\":\"Pod/shop-7b5c56fdbf-ssbdb\",\"message\":\"Container image \\\"rca-shop:v11\\\" already present on machine and can be accessed by the pod\",\"count\":1},{\"time\":\"2026-12-12T06:11:49+00:00\",\"type\":\"Normal\",\"reason\":\"SuccessfulCreate\",\"object\":\"ReplicaSet/shop-7b5c56fdbf\",\"message\":\"Created pod: shop-7b5c56fdbf-ssbdb\",\"count\":1},{\"time\":\"2026-12-12T06:11:05+00:00\",\"type\":\"Normal\",\"reason\":\"Started\",\"object\":\"Pod/shop-58c5bcdffd-kgtk8\",\"message\":\"Container started\",\"count\":1},{\"time\":\"2026-12-12T06:11:05+00:00\",\"type\":\"Warning\",\"reason\":\"Unhealthy\",\"object\":\"Pod/shop-58c5bcdffd-kgtk8\",\"message\":\"Readiness probe failed: Get \\\"http://10.244.0.55:8000/health\\\": dial tcp 10.244.0.55:8000: connect: connection refused\",\"count\":1},{\"time\":\"2026-12-12T06:11:05+00:00\",\"type\":\"Normal\",\"reason\":\"Killing\",\"object\":\"Pod/shop-858bccfc6-b6z2f\",\"message\":\"Stopping container shop\",\"count\":1},{\"time\":\"2026-12-12T06:11:05+00:00\",\"type\":\"Normal\",\"reason\":\"SuccessfulDelete\",\"object\":\"ReplicaSet/shop-858bccfc6\",\"message\":\"Deleted pod: shop-858bccfc6-b6z2f\",\"count\":1},{\"time\":\"2026-12-12T06:11:04.540654+00:00\",\"type\":\"Normal\",\"reason\":\"Scheduled\",\"object\":\"Pod/shop-58c5bcdffd-kgtk8\",\"message\":\"Successfully assigned shop/shop-58c5bcdffd-kgtk8 to rca-control-plane\",\"count\":1},{\"time\":\"2026-12-12T06:11:04+00:00\",\"type\":\"Normal\",\"reason\":\"Pulled\",\"object\":\"Pod/shop-58c5bcdffd-kgtk8\",\"message\":\"Container image \\\"rca-shop:v1\\\" already present on machine and can be accessed by the pod\",\"count\":1},{\"time\":\"2026-12-12T06:11:04+00:00\",\"type\":\"Normal\",\"reason\":\"Created\",\"object\":\"Pod/shop-58c5bcdffd-kgtk8\",\"message\":\"Container created\",\"count\":1},{\"time\":\"2026-12-12T06:11:04+00:00\",\"type\":\"Normal\",\"reason\":\"Killing\",\"object\":\"Pod/shop-858bccfc6-6dncq\",\"message\":\"Stopping container shop\",\"count\":1},{\"time\":\"2026-12-12T06:11:04+00:00\",\"type\":\"Normal\",\"reason\":\"SuccessfulDelete\",\"object\":\"ReplicaSet/shop-858bccfc6\",\"message\":\"Deleted pod: shop-858bccfc6-6dncq\",\"count\":1},{\"time\":\"2026-12-12T06:10:59+00:00\",\"type\":\"Warning\",\"reason\":\"Unhealthy\",\"object\":\"Pod/shop-58c5bcdffd-l2xr7\",\"message\":\"Readiness probe failed: Get \\\"http://10.244.0.54:8000/health\\\": dial tcp 10.244.0.54:8000: connect: connection refused\",\"count\":2},{\"time\":\"2026-12-12T06:10:58.369304+00:00\",\"type\":\"Normal\",\"reason\":\"Scheduled\",\"object\":\"Pod/shop-58c5bcdffd-l2xr7\",\"message\":\"Successfully assigned shop/shop-58c5bcdffd-l2xr7 to rca-control-plane\",\"count\":1},{\"time\":\"2026-12-12T06:10:58+00:00\",\"type\":\"Normal\",\"reason\":\"Pulled\",\"object\":\"Pod/shop-58c5bcdffd-l2xr7\",\"message\":\"Container image \\\"rca-shop:v1\\\" already present o\n... [truncated: 1500 more characters; narrow the query]",
+   "is_error": false
+  },
+  {
+   "tool": "changes_between",
+   "args": {
+    "to_release": null,
+    "from_release": "shop-v4"
+   },
+   "output": "{\"from_release\":\"shop-v4\",\"to_release\":\"591a889d6b19b46c2f53e11933e397707c94f54d\",\"commits\":[{\"sha\":\"591a889d6b19b46c2f53e11933e397707c94f54d\",\"author\":\"harshPareek-git\",\"time\":\"2026-12-12T11:16:21+05:30\",\"subject\":\"payment: use fakepay sandbox's decline rate\",\"files\":[\"samples/shop/config.toml\"]}],\"commits_truncated\":false,\"symbols\":{\"from_release\":\"abdcd26800f67b065df4f224a6a1a1a0c143e84b\",\"to_release\":\"591a889d6b19b46c2f53e11933e397707c94f54d\",\"items\":[{\"change\":\"modified\",\"symbol\":{\"qualname\":\"samples/shop/app.py\",\"kind\":\"file\",\"repo\":\"shop\",\"path\":\"samples/shop/app.py\",\"start_line\":1,\"end_line\":137}},{\"change\":\"modified\",\"symbol\":{\"qualname\":\"samples/shop/app.py::place_order\",\"kind\":\"function\",\"repo\":\"shop\",\"path\":\"samples/shop/app.py\",\"start_line\":91,\"end_line\":107}}],\"truncated\":false}}",
+   "is_error": false
+  }
+ ],
+ "recorded_at": "2026-12-12T06:16:54.496646Z",
+ "recorded_with": "heuristic"
+}

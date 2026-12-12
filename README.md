@@ -1190,8 +1190,13 @@ uv run python -m rca.evals --case v2-timeout-key-rename --json scores.json
 ```
 
 ```
-case                   model      status  root cause  commit  function  citations  tools  misses  cost $  seconds
-v2-timeout-key-rename  heuristic  done          1.00     yes       yes      valid      7       0  0.0000      0.1
+case                          model      status  root cause  commit  function  citations  tools  misses
+card-mask-index-error         heuristic  done          0.50     yes        NO      valid      5       0
+decline-rate-config           heuristic  done          1.00     yes         –      valid      5       0
+payment-config-table-renamed  heuristic  done          0.00      NO         –      valid      9       0
+v2-timeout-key-rename         heuristic  done          1.00     yes       yes      valid      8       0
+...
+MEAN                                                   0.60                        10/10    6.5       0
 ```
 
 What each column means:
@@ -1210,6 +1215,35 @@ The **heuristic** model is a scripted stand-in for the model:
 4. the commit.
 
 It is the baseline to beat. It cannot see bugs that aren't code changes.
+
+**The cases.** There are ten, each a bug release of the sample shop (`shop-v2`, `shop-v3` ... `shop-v11`):
+
+| case | release | bug | what makes it hard |
+|---|---|---|---|
+| v2-timeout-key-rename | shop-v2 | code reads a renamed config key | a config change just before is a red herring |
+| gateway-confirm-timeout | shop-v3 | a confirmation poll that always times out | – |
+| receipts-memory-leak | shop-v4 | ~3 MB kept per order | no error logged; pods get OOM-killed |
+| decline-rate-config | shop-v5 | decline rate 0.1 → 0.7 in config | config only; declines are warnings |
+| warehouse-n-plus-one | shop-v6 | one warehouse call per unit | latency, not errors |
+| gateway-v2-upstream-500 | shop-v7 | charges moved to an endpoint that answers 500 | the traceback ends in `call_gateway`, but the change is in `charge_card` |
+| reservation-slot-off-by-one | shop-v8 | IndexError for 3-unit orders | 500s with no ERROR line |
+| card-mask-index-error | shop-v9 | card masking assumes dashes | every checkout 500s, with no ERROR line |
+| currency-digits-type-error | shop-v10 | `round()` with a string | 500s with no ERROR line |
+| payment-config-table-renamed | shop-v11 | config table renamed | the traceback points at unchanged code |
+
+Each bug is a commit on top of `shop-v1`, tagged and never merged. They were staged on the kind
+cluster a few minutes apart: deploy, traffic, an incident, then `record`. So a window wider than
+about two minutes after an incident's start shows the next incident's logs too.
+
+**The regression gate.** `evals/baseline.json` holds the baseline's scores. CI runs
+`uv run python -m rca.evals --check`. It fails if any case's root-cause score drops, its citations
+stop being valid, or it stops finishing, and it writes the delta table to the run's summary. When
+a change is meant to move the scores, run `--write-baseline` and commit the result.
+
+The heuristic doesn't read the prompt, so a **prompt change** only shows up in the Claude run. CI does that run when the repository has an `ANTHROPIC_API_KEY` secret (it costs money): it reports the
+delta against the baseline, and gates on `evals/baseline-claude.json` once that file is committed.
+To check the gate itself, run `AGENT_MAX_TOOL_CALLS=2 uv run python -m rca.evals --check`, which
+fails on every case.
 
 **Recording a case** from a live incident. It either probes the live systems with the heuristic, or exports the calls of an existing investigation with `--investigation ID`:
 

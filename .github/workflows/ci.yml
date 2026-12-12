@@ -18,7 +18,9 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
+    env:
+      HAS_ANTHROPIC_KEY: ${{ secrets.ANTHROPIC_API_KEY != '' }}  # secrets can't be tested in `if:` directly
 
     # Same images as deploy/docker-compose.yml, so the database and worker tests run here too.
     services:
@@ -87,3 +89,23 @@ jobs:
         run: uv run pytest -v -rs
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}  # read-only (see permissions): the GitHub connector's real test
+
+      # Replays every recorded incident (evals/cases) through the agent loop with the heuristic
+      # baseline model: free and deterministic, no live systems. Fails if any case scores worse than
+      # evals/baseline.json; the delta table is in the run's summary.
+      - name: Evals (regression gate)
+        run: uv run python -m rca.evals --check
+
+      # The real agent on the same cases, only when the repo has an ANTHROPIC_API_KEY secret (it costs
+      # money). This is the run where a prompt change shows up as a score change. With a committed
+      # evals/baseline-claude.json it gates too; without one it only reports the delta to the heuristic baseline.
+      - name: Evals with Claude (needs the ANTHROPIC_API_KEY secret)
+        if: env.HAS_ANTHROPIC_KEY == 'true'
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          if [ -f evals/baseline-claude.json ]; then
+            uv run python -m rca.evals --model claude-opus-5-5 --check evals/baseline-claude.json
+          else
+            uv run python -m rca.evals --model claude-opus-5-5 --check || true
+          fi
