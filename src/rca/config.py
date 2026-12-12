@@ -92,6 +92,8 @@ class Settings(DatabaseSettings):
     # within alert_merge_minutes of an open incident's start join that incident.
     alertmanager_token: SecretStr | None = None
     alert_merge_minutes: int = Field(default=30, ge=0, le=1440)
+    # POST /webhooks/github: the webhook's secret (HMAC-SHA256 of the body). Unset: the endpoint refuses all.
+    github_webhook_secret: SecretStr | None = None
     # Extra redaction rules (regexes) on top of rca.agent.redaction's built-in ones, as a JSON list:
     # REDACT_PATTERNS='["cust-[0-9]{6}"]'. Every match becomes [REDACTED:custom].
     redact_patterns: list[str] = Field(default_factory=list)

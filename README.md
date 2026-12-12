@@ -1089,6 +1089,23 @@ The compose observability profile runs Prometheus with `deploy/prometheus/rules.
 minute. Alertmanager (`deploy/alertmanager/alertmanager.yml`, port 9093) posts to
 `http://host.docker.internal:8000/webhooks/alertmanager`, so run the API on port 8000.
 
+## GitHub push webhook
+
+`POST /webhooks/github` keeps the code graph current without polling. In the repo's GitHub
+settings, add a webhook with content type `application/json`, the `push` event, and a secret.
+Set the same value as `GITHUB_WEBHOOK_SECRET` on the API. If that variable is unset, the
+endpoint answers 503 to everything.
+
+- The `X-Hub-Signature-256` header must be `sha256=` + HMAC-SHA256(secret, raw body); otherwise the
+  request gets 401. The comparison runs in constant time.
+- A push to a registered repo's default branch, or of a tag matching its `release_pattern`
+  (`shop-v*`), queues that repo's sync job (incremental reindex). Repos are matched by URL, in
+  https, ssh or `git@` form.
+- Each `X-GitHub-Delivery` id is acted on once: a redelivery gets `action: duplicate` and queues
+  nothing. Delivery ids are kept in Redis for 7 days.
+- `ping`, other events, other branches, deleted refs and unregistered repos are acknowledged with
+  `action: ignored` and a reason.
+
 ## Git history
 
 When a release is indexed, its **previous release** is the nearest ancestor commit that is
