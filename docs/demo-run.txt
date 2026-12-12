@@ -1,0 +1,52 @@
+# scripts/demo.sh, recorded 2026-12-12 (AGENT_MODEL=heuristic, PUBLISH=stub)
+
+
+== 1. stack  (08:49:19)
+API ready on :8000 (model: heuristic, publishing to: stub)
+repo shop: ready
+
+== 2. deploy shop v1, send orders for 90 s  (08:49:25)
+deployment shop-v1 recorded: 201
+v1 responses: {200: 54, 402: 5, 409: 64} (409: sold out, 402: card declined; both normal)
+
+== 3. roll out shop v2  (08:51:01)
+deployment shop-v2 recorded: 201
+
+== 4. waiting for Prometheus -> Alertmanager -> the agent (about 2-3 min)  (08:51:03)
+incident: shop: 94% of requests fail (5xx) | started 2026-12-12T08:52:15.252000Z
+
+== 5. investigating  (08:52:28)
+model heuristic, cost $0.00, 9 tool calls, confidence high
+summary:    5 error lines from shop. The errors are raised in samples/shop/app.py::charge_card (samples/shop/app.py:79), last changed by commit f590dc1c34b7.
+root cause: The errors are raised in samples/shop/app.py::charge_card (samples/shop/app.py:79), last changed by commit f590dc1c34b7.
+commit f590dc1c34b7  function samples/shop/app.py::charge_card  line 79  evidence ['E6', 'E8']
+  ok    report is valid
+  ok    names the v2 commit (f590dc1c34)
+  ok    names charge_card
+  ok    root cause cites evidence
+  ok    every citation exists
+
+== 6. review and publish  (08:52:34)
+verdict on root_cause: 200
+reviewed: 200
+published: 200
+github  http://127.0.0.1:8765/issues/1  published 1x  
+slack     published 1x  
+
+--- the GitHub issue (stand-in), first lines:
+<!-- rca-incident:309ae8da-b4fa-4739-b4ed-f18fbd0f1417 -->
+**Service** `shop` · **Started** 2026-12-12 08:52 UTC · **Confidence** high · **Review** published
+
+[Open the incident](http://127.0.0.1:8000/ui/incidents/309ae8da-b4fa-4739-b4ed-f18fbd0f1417) · investigation `8b1433e8-0e83-4bc1-8621-52bcdbd740c7` · model `heuristic`
+
+## Summary
+5 error lines from shop. The errors are raised in samples/shop/app.py::charge_card (samples/shop/app.py:79), last changed by commit f590dc1c34b7. <sub>[E1]</sub>
+
+## Impact
+shop logged errors from 2026-12-12T08:52:16.013601+00:00. <sub>[E1]</sub>
+
+## Root cause
+
+== done  (08:52:36)
+incident: http://127.0.0.1:8000/ui/incidents/309ae8da-b4fa-4739-b4ed-f18fbd0f1417
+logs:     .cache/demo/{api,worker,traffic}.log

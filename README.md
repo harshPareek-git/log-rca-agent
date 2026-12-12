@@ -4,6 +4,27 @@ A FastAPI service that does root cause analysis (RCA) on application logs. You g
 time window; it reads the log lines in that window, asks an LLM what went wrong, and returns
 the root cause, the log lines that prove it, and a confidence score.
 
+## End-to-end demo
+
+```bash
+docker compose -f deploy/docker-compose.yml --profile observability up -d   # once
+scripts/demo.sh            # about 8 minutes; add --keep to leave the UI running on :8000
+```
+
+The script plays a whole incident on the local stack, with nothing mocked between the alert and the report:
+
+1. starts the API (:8000), the worker and a local GitHub/Slack stand-in (`scripts/publish_stub.py`);
+2. deploys shop v1 and sends it orders, then rolls out shop v2, whose checkout reads a renamed config key;
+3. Prometheus's `ServiceErrorRateHigh` fires, Alertmanager posts it to `/webhooks/alertmanager`, and the
+   incident's investigation starts;
+4. checks the report: valid, names the v2 commit and `charge_card`, and every cited evidence id exists;
+5. accepts the hypotheses, marks the report reviewed, publishes it, and prints the GitHub issue.
+
+It uses `AGENT_MODEL=heuristic`, the free scripted model, unless you set `AGENT_MODEL=claude-opus-5-5`
+(with `ant auth login` or `ANTHROPIC_API_KEY`; that run costs money). `PUBLISH=real` publishes to your
+`PUBLISH_GITHUB_REPO` / `SLACK_WEBHOOK_URL` instead of the stand-in. A recorded run is in
+[docs/demo-run.txt](docs/demo-run.txt).
+
 ## Architecture
 
 ```mermaid
