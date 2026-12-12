@@ -1176,6 +1176,50 @@ A failed send is shown in `GET /investigations/{id}/review` (`publications[].las
 `POST /investigations/{id}/review/publish` (reviewer) tries again. The report is model-written
 text, so the markdown escapes HTML, `|` and newlines in tables, and disarms `@mentions`.
 
+## Evals
+
+An eval case is a recorded incident: the incident, its context pack, every tool response the
+investigation got, and the real root cause (`evals/cases/*.json`). Running a case replays those
+responses, so no live system is touched (no Loki, Prometheus, Kubernetes, git or code graph). The
+real agent loop runs on them, and the report is scored.
+
+```bash
+uv run python -m rca.evals                           # every case, heuristic baseline: free, deterministic
+uv run python -m rca.evals --model claude-opus-5-5   # the real agent (costs money; ant auth login or ANTHROPIC_API_KEY)
+uv run python -m rca.evals --case v2-timeout-key-rename --json scores.json
+```
+
+```
+case                   model      status  root cause  commit  function  citations  tools  misses  cost $  seconds
+v2-timeout-key-rename  heuristic  done          1.00     yes       yes      valid      7       0  0.0000      0.1
+```
+
+What each column means:
+
+- **root cause**: the share of the expected answer found (commit and function).
+- **citations**: whether the report passed the evidence check.
+- **misses**: tool calls with no recorded response. The model gets an error for these. Many misses mean the case should be recorded again with more calls.
+
+Runs use a separate database, `<db>_evals`, which is recreated on every run.
+
+The **heuristic** model is a scripted stand-in for the model:
+
+1. errors;
+2. where the first error comes from;
+3. blame on the failing line;
+4. the commit.
+
+It is the baseline to beat. It cannot see bugs that aren't code changes.
+
+**Recording a case** from a live incident. It either probes the live systems with the heuristic, or exports the calls of an existing investigation with `--investigation ID`:
+
+```bash
+uv run python -m rca.evals record INCIDENT_ID --name v2-timeout-key-rename \
+    --expect-commit f590dc1c34b7 --expect-function samples/shop/app.py::charge_card
+```
+
+Recorded outputs are the redacted ones the model saw. Check a case before committing it.
+
 ## Git history
 
 When a release is indexed, its **previous release** is the nearest ancestor commit that is

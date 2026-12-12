@@ -77,6 +77,8 @@ def render(item: EvidenceItem) -> str:
 
 
 Listener = Callable[[EvidenceItem], Awaitable[None]]
+# Evals (rca.evals): answers a tool call from a recording instead of the live systems: (output, is_error).
+Replay = Callable[[str, dict[str, Any]], tuple[str, bool]]
 
 
 @dataclass
@@ -87,6 +89,7 @@ class EvidenceStore:
     max_chars: int = MAX_OUTPUT_CHARS
     next_seq: int = 1
     listeners: list[Listener] = field(default_factory=list)  # told about each new item (live progress)
+    replay: Replay | None = None  # set: tools are answered from a recording, never run
 
     @classmethod
     async def open(cls, session_factory: async_sessionmaker[AsyncSession], investigation_id: uuid.UUID,
@@ -119,7 +122,10 @@ class EvidenceStore:
         """Run a tool, save what it returned (or why it failed) and return it, with its id, for the model."""
         started = time.monotonic()
         try:
-            output, is_error = await fn(), False
+            if self.replay is not None:
+                output, is_error = self.replay(tool, _jsonable(args))
+            else:
+                output, is_error = await fn(), False
         except (ToolError, ConnectorError) as e:
             output, is_error = f"{e.__class__.__name__}: {e}", True
         duration_ms = int((time.monotonic() - started) * 1000)

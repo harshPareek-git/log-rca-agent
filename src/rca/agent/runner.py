@@ -26,7 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from rca.agent.budget import Budget
 from rca.agent.codegraph import connect_code_graph
-from rca.agent.evidence import EvidenceStore, list_evidence, render
+from rca.agent.evidence import EvidenceStore, Replay, list_evidence, render
 from rca.agent.prompt import SYSTEM_PROMPT, first_message
 from rca.agent.redaction import Redactor
 from rca.agent.report import (
@@ -268,9 +268,11 @@ async def write_report(client: AsyncAnthropic, settings: Settings, tools: list[A
 
 async def investigate(incident_id: uuid.UUID, *, session_factory: async_sessionmaker[AsyncSession],
                       driver: AsyncDriver, settings: Settings, client: AsyncAnthropic | None = None,
-                      on_event: EventSink | None = None, connectors: dict[str, Any] | None = None) -> RunResult:
+                      on_event: EventSink | None = None, connectors: dict[str, Any] | None = None,
+                      replay: Replay | None = None) -> RunResult:
     """Run the agent on an incident until it concludes (or fails); every turn is saved as it happens.
-    `connectors`: k8s / loki / prom / code / checkout to use instead of the configured ones (tests)."""
+    `connectors`: k8s / loki / prom / code / checkout to use instead of the configured ones (tests).
+    `replay`: answer every tool call from a recording (rca.evals), touching no live system."""
     incident, pack, repo, run_id = await prepare(session_factory, driver, settings, incident_id)
     log = logger.bind(investigation_id=str(run_id), incident_id=str(incident_id))
     result = RunResult(investigation_id=run_id, status=RunStatus.RUNNING)
@@ -287,7 +289,7 @@ async def investigate(incident_id: uuid.UUID, *, session_factory: async_sessionm
                     "is_error": item.is_error, "chars": item.output_chars})
 
     store = await EvidenceStore.open(session_factory, run_id, redactor=Redactor.from_settings(settings),
-                                     listeners=[on_evidence])
+                                     listeners=[on_evidence], replay=replay)
     incident_info = {"id": str(incident.id), "title": incident.title, "service": incident.service,
                      "started_at": incident.started_at.isoformat()}
     first = first_message(incident_info, pack)

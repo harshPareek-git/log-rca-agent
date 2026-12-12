@@ -1,0 +1,375 @@
+{
+ "name": "v2-timeout-key-rename",
+ "description": "shop-v2 renamed the payment timeout key in code but not in its ConfigMap: every checkout raises KeyError('timeout_seconds') in charge_card.",
+ "incident": {
+  "title": "kind: checkout returns 500 after v2",
+  "service": "shop",
+  "started_at": "2026-12-11T17:24:37+00:00"
+ },
+ "context_pack": {
+  "errors": {
+   "last": "2026-12-11T17:26:04.439459Z",
+   "first": "2026-12-11T17:14:41.329209Z",
+   "lines": 150,
+   "templates": [
+    {
+     "line": 104,
+     "path": "samples/shop/app.py",
+     "count": 150,
+     "symbol": "samples/shop/app.py::place_order",
+     "template": "order_id=%d Checkout failed"
+    }
+   ],
+   "truncated": false,
+   "unmatched": 0,
+   "tracebacks": [
+    {
+     "count": 148,
+     "sample": "2026-12-11 17:14:41 ERROR [checkout] order_id=1001 Checkout failed\n\nTraceback (most recent call last):\n\n  File \"/app/app.py\", line 97, in place_order\n\n    receipt = charge_card(order_id, total, card)\n\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\n  File \"/app/app.py\", line 79, in charge_card\n\n    timeout = settings[\"timeout_seconds\"]\n\n              ~~~~~~~~^^^^^^^^^^^^^^^^^^^\n\nKeyError: 'timeout_seconds'\n",
+     "culprit": "samples/shop/app.py::charge_card",
+     "message": "'timeout_seconds'",
+     "exception": "KeyError",
+     "culprit_line": 79
+    }
+   ]
+  },
+  "window": {
+   "end": "2026-12-11T17:41:59.608714Z",
+   "start": "2026-12-11T17:14:37Z"
+  },
+  "release": {
+   "sha": "f590dc1c34b7a64b8b0fd531712c60eea5af07ea",
+   "refs": [
+    "shop-v2"
+   ],
+   "time": "2026-12-11T17:21:39+00:00"
+  },
+  "built_at": "2026-12-11T17:41:59.608714Z",
+  "incident": {
+   "id": "17323c60-b8ba-426d-8c6a-9944d3555985",
+   "title": "kind: checkout returns 500 after v2",
+   "service": "shop",
+   "started_at": "2026-12-11T17:24:37+00:00"
+  },
+  "suspects": [
+   {
+    "path": "samples/shop/app.py",
+    "rank": 1,
+    "score": 22.201,
+    "symbol": "samples/shop/app.py::charge_card",
+    "commits": [
+     {
+      "sha": "f590dc1c34b7a64b8b0fd531712c60eea5af07ea",
+      "time": "2026-12-10T01:46:40+05:30",
+      "lines": [
+       79
+      ],
+      "author": "harshPareek-git",
+      "message": "shop: use clearer name for payment timeout setting"
+     }
+    ],
+    "reasons": [
+     "raised in 148 error line(s): KeyError: 'timeout_seconds' (line 79)",
+     "neighbour place_order logs 150 error line(s): \"order_id=%d Checkout failed\"",
+     "neighbour place_order on the stack of 148 error line(s): KeyError: 'timeout_seconds' (line 97)"
+    ],
+    "release": "f590dc1c34b7a64b8b0fd531712c60eea5af07ea",
+    "end_line": 86,
+    "start_line": 77
+   },
+   {
+    "path": "samples/shop/app.py",
+    "rank": 2,
+    "score": 10.312,
+    "symbol": "samples/shop/app.py::place_order",
+    "commits": [
+     {
+      "sha": "2f630daefeb928fef5e0bdb4f88b4ba330ed34b5",
+      "time": "2026-12-10T01:46:34+05:30",
+      "lines": [
+       91,
+       92,
+       93,
+       94,
+       95,
+       96,
+       97,
+       98,
+       99,
+       100,
+       101,
+       102,
+       103,
+       104,
+       105,
+       106,
+       107
+      ],
+      "author": "harshPareek-git",
+      "message": "RCA-16: sample shop service (v1, working)"
+     }
+    ],
+    "reasons": [
+     "logs 150 error line(s): \"order_id=%d Checkout failed\"",
+     "on the stack of 148 error line(s): KeyError: 'timeout_seconds' (line 97)",
+     "neighbour charge_card raised in 148 error line(s): KeyError: 'timeout_seconds' (line 79)",
+     "changed in an earlier release in the lookback window"
+    ],
+    "release": "2f630daefeb928fef5e0bdb4f88b4ba330ed34b5",
+    "end_line": 107,
+    "start_line": 91
+   },
+   {
+    "path": "samples/shop/app.py",
+    "rank": 3,
+    "score": 3.963,
+    "symbol": "samples/shop/app.py::PaymentDeclined",
+    "commits": [
+     {
+      "sha": "2f630daefeb928fef5e0bdb4f88b4ba330ed34b5",
+      "time": "2026-12-10T01:46:34+05:30",
+      "lines": [
+       48,
+       49
+      ],
+      "author": "harshPareek-git",
+      "message": "RCA-16: sample shop service (v1, working)"
+     }
+    ],
+    "reasons": [
+     "neighbour charge_card raised in 148 error line(s): KeyError: 'timeout_seconds' (line 79)",
+     "changed in an earlier release in the lookback window"
+    ],
+    "release": "2f630daefeb928fef5e0bdb4f88b4ba330ed34b5",
+    "end_line": 49,
+    "start_line": 48
+   },
+   {
+    "path": "samples/shop/app.py",
+    "rank": 4,
+    "score": 3.175,
+    "symbol": "samples/shop/app.py::checkout",
+    "commits": [
+     {
+      "sha": "2f630daefeb928fef5e0bdb4f88b4ba330ed34b5",
+      "time": "2026-12-10T01:46:34+05:30",
+      "lines": [
+       125,
+       126,
+       127,
+       128,
+       129,
+       130,
+       131,
+       132,
+       133,
+       134,
+       135,
+       136,
+       137
+      ],
+      "author": "harshPareek-git",
+      "message": "RCA-16: sample shop service (v1, working)"
+     }
+    ],
+    "reasons": [
+     "neighbour place_order logs 150 error line(s): \"order_id=%d Checkout failed\"",
+     "neighbour place_order on the stack of 148 error line(s): KeyError: 'timeout_seconds' (line 97)",
+     "changed in an earlier release in the lookback window"
+    ],
+    "release": "2f630daefeb928fef5e0bdb4f88b4ba330ed34b5",
+    "end_line": 137,
+    "start_line": 125
+   },
+   {
+    "path": "samples/shop/app.py",
+    "rank": 5,
+    "score": 3.175,
+    "symbol": "samples/shop/app.py::release_stock",
+    "commits": [
+     {
+      "sha": "2f630daefeb928fef5e0bdb4f88b4ba330ed34b5",
+      "time": "2026-12-10T01:46:34+05:30",
+      "lines": [
+       69,
+       70,
+       71,
+       72
+      ],
+      "author": "harshPareek-git",
+      "message": "RCA-16: sample shop service (v1, working)"
+     }
+    ],
+    "reasons": [
+     "neighbour place_order logs 150 error line(s): \"order_id=%d Checkout failed\"",
+     "neighbour place_order on the stack of 148 error line(s): KeyError: 'timeout_seconds' (line 97)",
+     "changed in an earlier release in the lookback window"
+    ],
+    "release": "2f630daefeb928fef5e0bdb4f88b4ba330ed34b5",
+    "end_line": 72,
+    "start_line": 69
+   },
+   {
+    "path": "samples/shop/app.py",
+    "rank": 6,
+    "score": 3.175,
+    "symbol": "samples/shop/app.py::reserve_stock",
+    "commits": [
+     {
+      "sha": "2f630daefeb928fef5e0bdb4f88b4ba330ed34b5",
+      "time": "2026-12-10T01:46:34+05:30",
+      "lines": [
+       58,
+       59,
+       60,
+       61,
+       62,
+       63,
+       64,
+       65,
+       66
+      ],
+      "author": "harshPareek-git",
+      "message": "RCA-16: sample shop service (v1, working)"
+     }
+    ],
+    "reasons": [
+     "neighbour place_order logs 150 error line(s): \"order_id=%d Checkout failed\"",
+     "neighbour place_order on the stack of 148 error line(s): KeyError: 'timeout_seconds' (line 97)",
+     "changed in an earlier release in the lookback window"
+    ],
+    "release": "2f630daefeb928fef5e0bdb4f88b4ba330ed34b5",
+    "end_line": 66,
+    "start_line": 58
+   }
+  ],
+  "timeline": [
+   {
+    "kind": "deployment",
+    "time": "2026-12-11T09:00:00+00:00",
+    "summary": "deployment recorded (prod): shop-v2 (f590dc1)"
+   },
+   {
+    "kind": "config",
+    "time": "2026-12-11T17:08:41+00:00",
+    "summary": "configmap shop-config: first recorded version"
+   },
+   {
+    "kind": "config",
+    "time": "2026-12-11T17:11:25+00:00",
+    "summary": "configmap shop-config changed: config.toml: -decline_rate = 0.1        # share of cards the fake gateway declines; config.toml: +decline_rate = 0.12       # share of cards the fake gateway declines"
+   },
+   {
+    "kind": "errors",
+    "time": "2026-12-11T17:14:41.329209+00:00",
+    "summary": "first error: 2026-12-11 17:14:41 ERROR [checkout] order_id=1001 Checkout failed",
+    "minutes_after_last_rollout": 494.7
+   },
+   {
+    "kind": "rollout",
+    "time": "2026-12-11T17:18:22+00:00",
+    "summary": "rollout rev 3: v1 (2f630da) [shop v1 (rollback)]"
+   },
+   {
+    "kind": "config",
+    "time": "2026-12-11T17:20:36+00:00",
+    "summary": "configmap shop-config changed: config.toml: -decline_rate = 0.12       # share of cards the fake gateway declines; config.toml: +decline_rate = 0.15       # share of cards the fake gateway declines"
+   },
+   {
+    "kind": "rollout",
+    "time": "2026-12-11T17:21:39+00:00",
+    "summary": "rollout rev 4: v1 -> v2 (2f630da -> f590dc1) [shop v2 again]"
+   }
+  ],
+  "warnings": [],
+  "changed_without_errors": [
+   "samples/shop/app.py",
+   "samples/shop/app.py::CheckoutRequest",
+   "samples/shop/app.py::OutOfStock",
+   "samples/shop/app.py::health",
+   "samples/shop/app.py::setup_logging",
+   "samples/shop/traffic.py",
+   "samples/shop/traffic.py::main"
+  ]
+ },
+ "expected": {
+  "commit": "f590dc1c34b7",
+  "function": "samples/shop/app.py::charge_card",
+  "notes": "The ConfigMap's decline_rate change shortly before is a red herring."
+ },
+ "responses": [
+  {
+   "tool": "search_logs",
+   "args": {
+    "limit": 5,
+    "logql": "{service=\"shop\", level=\"ERROR\"}",
+    "minutes_after": 30,
+    "minutes_before": 5
+   },
+   "output": "{\"query\":\"{service=\\\"shop\\\", level=\\\"ERROR\\\"}\",\"start\":\"2026-12-11T17:19:37+00:00\",\"end\":\"2026-12-11T17:54:37+00:00\",\"truncated\":true,\"lines\":[{\"time\":\"2026-12-11T17:24:37.073609+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"ERROR\",\"level\":\"ERROR\",\"logger\":\"checkout\",\"pod\":\"shop-88597875c-l9qt9\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v2\"},\"line\":\"2026-12-11 17:24:37 ERROR [checkout] order_id=1001 Checkout failed\\nTraceback (most recent call last):\\n  File \\\"/app/app.py\\\", line 97, in place_order\\n    receipt = charge_card(order_id, total, card)\\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\\n  File \\\"/app/app.py\\\", line 79, in charge_card\\n    timeout = settings[\\\"timeout_seconds\\\"]\\n              ~~~~~~~~^^^^^^^^^^^^^^^^^^^\\nKeyError: 'timeout_seconds'\"},{\"time\":\"2026-12-11T17:24:37.086685+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"ERROR\",\"level\":\"ERROR\",\"logger\":\"checkout\",\"pod\":\"shop-88597875c-l9qt9\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v2\"},\"line\":\"2026-12-11 17:24:37 ERROR [checkout] order_id=1002 Checkout failed\\nTraceback (most recent call last):\\n  File \\\"/app/app.py\\\", line 97, in place_order\\n    receipt = charge_card(order_id, total, card)\\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\\n  File \\\"/app/app.py\\\", line 79, in charge_card\\n    timeout = settings[\\\"timeout_seconds\\\"]\\n              ~~~~~~~~^^^^^^^^^^^^^^^^^^^\\nKeyError: 'timeout_seconds'\"},{\"time\":\"2026-12-11T17:24:40.286098+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"ERROR\",\"level\":\"ERROR\",\"logger\":\"checkout\",\"pod\":\"shop-88597875c-l9qt9\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v2\"},\"line\":\"2026-12-11 17:24:40 ERROR [checkout] order_id=1003 Checkout failed\\nTraceback (most recent call last):\\n  File \\\"/app/app.py\\\", line 97, in place_order\\n    receipt = charge_card(order_id, total, card)\\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\\n  File \\\"/app/app.py\\\", line 79, in charge_card\\n    timeout = settings[\\\"timeout_seconds\\\"]\\n              ~~~~~~~~^^^^^^^^^^^^^^^^^^^\\nKeyError: 'timeout_seconds'\"},{\"time\":\"2026-12-11T17:24:40.289983+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"ERROR\",\"level\":\"ERROR\",\"logger\":\"checkout\",\"pod\":\"shop-88597875c-l9qt9\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v2\"},\"line\":\"2026-12-11 17:24:40 ERROR [checkout] order_id=1004 Checkout failed\\nTraceback (most recent call last):\\n  File \\\"/app/app.py\\\", line 97, in place_order\\n    receipt = charge_card(order_id, total, card)\\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\\n  File \\\"/app/app.py\\\", line 79, in charge_card\\n    timeout = settings[\\\"timeout_seconds\\\"]\\n              ~~~~~~~~^^^^^^^^^^^^^^^^^^^\\nKeyError: 'timeout_seconds'\"},{\"time\":\"2026-12-11T17:24:43.498975+00:00\",\"labels\":{\"cluster\":\"kind\",\"detected_level\":\"ERROR\",\"level\":\"ERROR\",\"logger\":\"checkout\",\"pod\":\"shop-88597875c-l9qt9\",\"service\":\"shop\",\"service_name\":\"shop\",\"version\":\"v2\"},\"line\":\"2026-12-11 17:24:43 ERROR [checkout] order_id=1005 Checkout failed\\nTraceback (most recent call last):\\n  File \\\"/app/app.py\\\", line 97, in place_order\\n    receipt = charge_card(order_id, total, card)\\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\\n  File \\\"/app/app.py\\\", line 79, in charge_card\\n    timeout = settings[\\\"timeout_seconds\\\"]\\n              ~~~~~~~~^^^^^^^^^^^^^^^^^^^\\nKeyError: 'timeout_seconds'\"}]}",
+   "is_error": false
+  },
+  {
+   "tool": "rollout_history",
+   "args": {
+    "deployment": null
+   },
+   "output": "{\"deployment\":\"shop\",\"revisions\":[{\"revision\":3,\"tags\":[\"v1\"],\"images\":{\"shop\":\"rca-shop:v1\"},\"created_at\":\"2026-12-11T17:08:41+00:00\",\"replicas\":0,\"ready_replicas\":0,\"change_cause\":\"shop v1 (rollback)\",\"current\":false,\"configmaps\":[\"shop-config\"]},{\"revision\":4,\"tags\":[\"v2\"],\"images\":{\"shop\":\"rca-shop:v2\"},\"created_at\":\"2026-12-11T17:12:29+00:00\",\"replicas\":2,\"ready_replicas\":2,\"change_cause\":\"shop v2 again\",\"current\":true,\"configmaps\":[\"shop-config\"]}]}",
+   "is_error": false
+  },
+  {
+   "tool": "k8s_events",
+   "args": {
+    "involved": null,
+    "minutes_after": 30,
+    "warnings_only": false,
+    "minutes_before": 60
+   },
+   "output": "{\"start\":\"2026-12-11T16:24:37+00:00\",\"end\":\"2026-12-11T17:54:37+00:00\",\"count\":0,\"events\":[],\"truncated\":false}",
+   "is_error": false
+  },
+  {
+   "tool": "find_log_source",
+   "args": {
+    "log_line": "2026-12-11 17:24:37 ERROR [checkout] order_id=1001 Checkout failed\nTraceback (most recent call last):\n  File \"/app/app.py\", line 97, in place_order\n    receipt = charge_card(order_id, total, card)\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/app/app.py\", line 79, in charge_card\n    time"
+   },
+   "output": "{\"release\":\"f590dc1c34b7a64b8b0fd531712c60eea5af07ea\",\"log_statement\":{\"function\":\"samples/shop/app.py::place_order\",\"path\":\"samples/shop/app.py\",\"line\":104,\"template\":\"order_id=%d Checkout failed\",\"level\":\"ERROR\",\"ambiguous\":false},\"tracebacks\":[{\"exception\":\"KeyError\",\"message\":\"'timeout_seconds'\",\"culprit\":{\"function\":\"samples/shop/app.py::charge_card\",\"path\":\"samples/shop/app.py\",\"line\":79},\"frames\":[{\"function\":\"samples/shop/app.py::place_order\",\"path\":\"samples/shop/app.py\",\"line\":97,\"external\":false},{\"function\":\"samples/shop/app.py::charge_card\",\"path\":\"samples/shop/app.py\",\"line\":79,\"external\":false}]}]}",
+   "is_error": false
+  },
+  {
+   "tool": "service_health",
+   "args": {
+    "service": null,
+    "minutes_after": 30,
+    "minutes_before": 60
+   },
+   "output": "{\"service\":\"shop\",\"start\":\"2026-12-11T16:24:37+00:00\",\"end\":\"2026-12-11T17:54:37+00:00\",\"step_seconds\":5.0,\"request_rate_per_s\":{\"latest\":0.09091239681442961,\"max\":0.8364396763342123,\"mean\":0.11373832244613986,\"points\":[[\"16:29:22\",0.1791],[\"16:32:12\",0.0909],[\"16:35:02\",0.1091],[\"16:37:52\",0.1091],[\"16:40:42\",0.0909],[\"16:43:32\",0.0909],[\"16:46:22\",0.1091],[\"16:49:12\",0.0909],[\"16:52:07\",0.0909],[\"16:54:57\",0.0727],[\"16:57:47\",0.1091],[\"17:00:37\",0.0909],[\"17:03:27\",0.091],[\"17:06:17\",0.0908],[\"17:09:07\",0.0909],[\"17:12:02\",0.0727],[\"17:14:52\",0.1091],[\"17:17:42\",0.0909],[\"17:20:32\",0.1091],[\"17:23:22\",0.0706],[\"17:26:12\",0.1091],[\"17:29:02\",0.0909],[\"17:31:52\",0.0909],[\"17:34:47\",0.0909],[\"17:37:37\",0.1091],[\"17:40:27\",0.0909],[\"17:43:17\",0.0909],[\"17:46:07\",0.1092],[\"17:48:57\",0.0909],[\"17:54:37\",0.0909]]},\"error_pct_5xx\":{\"latest\":0.0,\"max\":88.88888888888889,\"mean\":1.9756049772905093,\"points\":[[\"16:29:22\",0.0],[\"16:32:12\",0.0],[\"16:35:02\",0.0],[\"16:37:52\",0.0],[\"16:40:42\",0.0],[\"16:43:32\",0.0],[\"16:46:22\",0.0],[\"16:49:12\",0.0],[\"16:52:07\",0.0],[\"16:54:57\",0.0],[\"16:57:47\",0.0],[\"17:00:37\",0.0],[\"17:03:27\",0.0],[\"17:06:17\",0.0],[\"17:09:07\",0.0],[\"17:12:02\",0.0],[\"17:14:52\",0.0],[\"17:17:42\",0.0],[\"17:20:32\",0.0],[\"17:23:22\",0.0],[\"17:26:12\",0.0],[\"17:29:02\",0.0],[\"17:31:52\",0.0],[\"17:34:47\",0.0],[\"17:37:37\",0.0],[\"17:40:27\",0.0],[\"17:43:17\",0.0],[\"17:46:07\",0.0],[\"17:48:57\",0.0],[\"17:54:37\",0.0]]},\"p99_seconds\":{\"latest\":0.00495,\"max\":9.8,\"mean\":0.12162352620876948,\"points\":[[\"16:29:22\",0.0218],[\"16:32:12\",0.0097],[\"16:35:02\",0.005],[\"16:37:52\",0.0246],[\"16:40:42\",0.0099],[\"16:43:32\",0.005],[\"16:46:22\",0.0097],[\"16:49:12\",0.0097],[\"16:52:07\",0.0099],[\"16:54:57\",0.098],[\"16:57:47\",0.005],[\"17:00:37\",0.0099],[\"17:03:27\",0.0488],[\"17:06:17\",0.2425],[\"17:09:07\",0.0099],[\"17:12:02\",0.0495],[\"17:14:52\",0.0241],[\"17:17:42\",0.0099],[\"17:20:32\",0.0099],[\"17:23:22\",0.244],[\"17:26:12\",0.0098],[\"17:29:02\",0.005],[\"17:31:52\",0.0097],[\"17:34:47\",0.0097],[\"17:37:37\",0.005],[\"17:40:27\",0.0099],[\"17:43:17\",0.0243],[\"17:46:07\",0.005],[\"17:48:57\",0.005],[\"17:54:37\",0.005]]}}",
+   "is_error": false
+  },
+  {
+   "tool": "blame",
+   "args": {
+    "path": "samples/shop/app.py",
+    "release": null,
+    "end_line": 82,
+    "start_line": 76
+   },
+   "output": "{\"release\":\"f590dc1c34b7a64b8b0fd531712c60eea5af07ea\",\"path\":\"samples/shop/app.py\",\"lines\":[{\"line\":76,\"sha\":\"2f630daefeb9\",\"code\":\"\"},{\"line\":77,\"sha\":\"2f630daefeb9\",\"code\":\"def charge_card(order_id: int, amount: float, card: str) -> str:\"},{\"line\":78,\"sha\":\"2f630daefeb9\",\"code\":\"    settings = CONFIG[\\\"payment\\\"]\"},{\"line\":79,\"sha\":\"f590dc1c34b7\",\"code\":\"    timeout = settings[\\\"timeout_seconds\\\"]\"},{\"line\":80,\"sha\":\"2f630daefeb9\",\"code\":\"    payment_log.info(\\\"order_id=%d Charging %.2f %s via %s (timeout %.1fs)\\\",\"},{\"line\":81,\"sha\":\"2f630daefeb9\",\"code\":\"                     order_id, amount, CONFIG[\\\"shop\\\"][\\\"currency\\\"], settings[\\\"gateway\\\"], timeout)\"},{\"line\":82,\"sha\":\"2f630daefeb9\",\"code\":\"    if random.random() < settings[\\\"decline_rate\\\"]:\"}],\"commits\":{\"2f630daefeb9\":{\"author\":\"harshPareek-git\",\"summary\":\"RCA-16: sample shop service (v1, working)\",\"time\":\"2026-12-09T20:16:34+00:00\"},\"f590dc1c34b7\":{\"author\":\"harshPareek-git\",\"summary\":\"shop: use clearer name for payment timeout setting\",\"time\":\"2026-12-09T20:16:40+00:00\"}}}",
+   "is_error": false
+  },
+  {
+   "tool": "get_symbol",
+   "args": {
+    "path": null,
+    "symbol": "samples/shop/app.py::charge_card",
+    "release": null,
+    "end_line": null,
+    "start_line": 1
+   },
+   "output": "{\"release\":\"f590dc1c34b7a64b8b0fd531712c60eea5af07ea\",\"path\":\"samples/shop/app.py\",\"start_line\":77,\"end_line\":86,\"lines\":[\"def charge_card(order_id: int, amount: float, card: str) -> str:\",\"    settings = CONFIG[\\\"payment\\\"]\",\"    timeout = settings[\\\"timeout_seconds\\\"]\",\"    payment_log.info(\\\"order_id=%d Charging %.2f %s via %s (timeout %.1fs)\\\",\",\"                     order_id, amount, CONFIG[\\\"shop\\\"][\\\"currency\\\"], settings[\\\"gateway\\\"], timeout)\",\"    if random.random() < settings[\\\"decline_rate\\\"]:\",\"        raise PaymentDeclined(f\\\"card ending {card[-4:]} declined\\\")\",\"    receipt = f\\\"rcpt-{order_id}\\\"\",\"    payment_log.info(\\\"order_id=%d Charged ok receipt=%s\\\", order_id, receipt)\",\"    return receipt\"]}",
+   "is_error": false
+  }
+ ],
+ "recorded_at": "2026-12-12T05:39:26.670838Z",
+ "recorded_with": "heuristic"
+}
