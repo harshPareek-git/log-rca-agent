@@ -74,6 +74,18 @@ def release_stock(order_id: int, items: dict[str, int]) -> None:
 
 # --- payment -----------------------------------------------------------------------------------
 
+class GatewayError(Exception):
+    pass
+
+
+def call_gateway(path: str, payload: dict[str, object]) -> dict[str, object]:
+    """fakepay's HTTP API (simulated): /v1 is the old one; /v2 is not live yet and answers 500."""
+    status = 500 if path.startswith("/v2/") else 200
+    if status != 200:
+        raise GatewayError(f"fakepay {path}: HTTP {status}")
+    return {"status": "ok", **payload}
+
+
 def charge_card(order_id: int, amount: float, card: str) -> str:
     settings = CONFIG["payment"]
     timeout = settings["timeout_s"]
@@ -81,6 +93,7 @@ def charge_card(order_id: int, amount: float, card: str) -> str:
                      order_id, amount, CONFIG["shop"]["currency"], settings["gateway"], timeout)
     if random.random() < settings["decline_rate"]:
         raise PaymentDeclined(f"card ending {card[-4:]} declined")
+    call_gateway("/v2/charges", {"order_id": order_id, "amount": amount})
     receipt = f"rcpt-{order_id}"
     payment_log.info("order_id=%d Charged ok receipt=%s", order_id, receipt)
     return receipt
