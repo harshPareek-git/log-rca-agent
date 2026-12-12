@@ -11,6 +11,7 @@ re-run server-side on a fallback model (beta `server-side-fallback-2026-07-01`, 
 """
 
 import json
+import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AsyncExitStack, asynccontextmanager
@@ -24,7 +25,8 @@ from anthropic import AsyncAnthropic
 from neo4j import AsyncDriver
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from rca.agent.budget import Budget
+from rca import telemetry
+from rca.agent.budget import Budget, cost_of, usage_dict
 from rca.agent.codegraph import connect_code_graph
 from rca.agent.evidence import EvidenceStore, Replay, list_evidence, render
 from rca.agent.prompt import SYSTEM_PROMPT, first_message
@@ -247,7 +249,11 @@ async def write_report(client: AsyncAnthropic, settings: Settings, tools: list[A
     close_turn(transcript, REPORT_REQUEST if note is None else f"{note}\n\n{REPORT_REQUEST}")
     for attempt in range(max_revisions + 1):
         params["messages"] = api_messages(transcript)
+        sent = telemetry.now_ns()
         message = await client.beta.messages.create(**params)
+        turn_usage = usage_dict(message.usage)
+        telemetry.llm_turn(message.model, turn_usage, cost_of(message.model, turn_usage), message.stop_reason, sent,
+                           turn=-1 - attempt)  # negative: the report request and its revisions
         add_usage(result.usage, message.usage)
         if budget is not None:
             budget.add_usage(message.model, message.usage)
@@ -270,6 +276,33 @@ async def investigate(incident_id: uuid.UUID, *, session_factory: async_sessionm
                       driver: AsyncDriver, settings: Settings, client: AsyncAnthropic | None = None,
                       on_event: EventSink | None = None, connectors: dict[str, Any] | None = None,
                       replay: Replay | None = None) -> RunResult:
+    """Run the agent on an incident (see _investigate), inside an `investigation` trace span, and
+    count it in the metrics (rca.telemetry)."""
+    started = time.monotonic()
+    with telemetry.span("investigation", **{"rca.incident_id": str(incident_id), "gen_ai.request.model":
+                                            settings.agent_model, "rca.replay": replay is not None}) as span:
+        try:
+            result = await _investigate(incident_id, session_factory=session_factory, driver=driver,
+                                        settings=settings, client=client, on_event=on_event, connectors=connectors,
+                                        replay=replay)
+        except BaseException:
+            telemetry.INVESTIGATIONS.labels(status="crashed").inc()
+            raise
+        span.set_attributes({"rca.investigation_id": str(result.investigation_id), "rca.status": result.status.value,
+                             "rca.stop_reason": result.stop_reason or "", "rca.turns": result.turns,
+                             "rca.cost_usd": round(result.cost_usd, 6), "rca.report_valid": not result.report_problems})
+        if result.status is RunStatus.FAILED:
+            telemetry.mark_error(span, result.stop_reason or "failed")
+    telemetry.INVESTIGATIONS.labels(status=result.status.value).inc()
+    telemetry.INVESTIGATION_SECONDS.observe(time.monotonic() - started)
+    telemetry.INVESTIGATION_COST.observe(result.cost_usd)
+    return result
+
+
+async def _investigate(incident_id: uuid.UUID, *, session_factory: async_sessionmaker[AsyncSession],
+                       driver: AsyncDriver, settings: Settings, client: AsyncAnthropic | None = None,
+                       on_event: EventSink | None = None, connectors: dict[str, Any] | None = None,
+                       replay: Replay | None = None) -> RunResult:
     """Run the agent on an incident until it concludes (or fails); every turn is saved as it happens.
     `connectors`: k8s / loki / prom / code / checkout to use instead of the configured ones (tests).
     `replay`: answer every tool call from a recording (rca.evals), touching no live system."""
@@ -310,11 +343,15 @@ async def investigate(incident_id: uuid.UUID, *, session_factory: async_sessionm
             runner = client.beta.messages.tool_runner(**request_params(settings, tools, first))
             last = None
             over: str | None = None
+            sent = telemetry.now_ns()  # when the next model request went out (for its span)
             # The wall clock is checked between steps (never cancelling a step: that could cut an evidence
             # write in half); a single request can't run past it by more than its own HTTP timeout.
             async for message in runner:
                 last = message
                 result.turns += 1
+                turn_usage = usage_dict(message.usage)
+                telemetry.llm_turn(message.model, turn_usage, cost_of(message.model, turn_usage), message.stop_reason,
+                                   sent, result.turns)
                 add_usage(result.usage, message.usage)
                 budget.add_usage(message.model, message.usage)
                 transcript.append(assistant_entry(message))
@@ -333,6 +370,7 @@ async def investigate(incident_id: uuid.UUID, *, session_factory: async_sessionm
                             cost_usd=budget.cost_usd)
                 if over is not None:
                     break
+                sent = telemetry.now_ns()
             result.stop_reason = last.stop_reason if last is not None else None
             result.final_text = final_text(last) if last is not None else ""
             if over is not None:

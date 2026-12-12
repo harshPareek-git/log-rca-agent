@@ -103,6 +103,10 @@ class Settings(DatabaseSettings):
     publish_github_token: SecretStr | None = None
     slack_webhook_url: SecretStr | None = None
     public_base_url: str = "http://localhost:8000"
+    # Telemetry (rca.telemetry). Traces go to this OTLP/HTTP endpoint (Jaeger in deploy/docker-compose.yml:
+    # http://127.0.0.1:4318); unset: no tracing. The worker serves Prometheus metrics on worker_metrics_port.
+    otel_exporter_otlp_endpoint: str | None = None
+    worker_metrics_port: int | None = Field(default=9101, ge=1, le=65535)
     # API callers (rca.auth): a JSON list of {"name", "role", "token_sha256"}; make entries with
     # `uv run python -m rca.auth new-token NAME ROLE`. Empty: nobody can review.
     api_users: list[ApiUser] = Field(default_factory=list)

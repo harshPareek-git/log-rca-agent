@@ -24,6 +24,7 @@ from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from rca import telemetry
 from rca.agent.redaction import Redactor
 from rca.connectors.http import ConnectorError
 from rca.db.models import Evidence
@@ -121,15 +122,23 @@ class EvidenceStore:
     async def call(self, tool: str, args: dict[str, Any], fn: Callable[[], Awaitable[Any]]) -> str:
         """Run a tool, save what it returned (or why it failed) and return it, with its id, for the model."""
         started = time.monotonic()
-        try:
-            if self.replay is not None:
-                output, is_error = self.replay(tool, _jsonable(args))
-            else:
-                output, is_error = await fn(), False
-        except (ToolError, ConnectorError) as e:
-            output, is_error = f"{e.__class__.__name__}: {e}", True
-        duration_ms = int((time.monotonic() - started) * 1000)
-        item = await self.record(tool, args, output, is_error=is_error, duration_ms=duration_ms)
+        attributes = {"gen_ai.tool.name": tool, "rca.replay": self.replay is not None}
+        with telemetry.span(f"tool {tool}", **attributes) as span:
+            try:
+                if self.replay is not None:
+                    output, is_error = self.replay(tool, _jsonable(args))
+                else:
+                    output, is_error = await fn(), False
+            except (ToolError, ConnectorError) as e:
+                output, is_error = f"{e.__class__.__name__}: {e}", True
+            duration_ms = int((time.monotonic() - started) * 1000)
+            item = await self.record(tool, args, output, is_error=is_error, duration_ms=duration_ms)
+            span.set_attributes({"rca.evidence_id": item.id, "rca.output_chars": item.output_chars,
+                                 "rca.truncated": item.truncated, "rca.is_error": is_error})
+            if is_error:
+                telemetry.mark_error(span, "tool error")
+        telemetry.TOOL_CALLS.labels(tool=tool, outcome="error" if is_error else "ok").inc()
+        telemetry.TOOL_SECONDS.labels(tool=tool).observe(duration_ms / 1000)
         return render(item)
 
 

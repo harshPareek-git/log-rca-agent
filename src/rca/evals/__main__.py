@@ -25,6 +25,7 @@ from rca.evals.gate import BASELINE, compare, load_baseline, markdown, write_bas
 from rca.evals.heuristic import MODEL as HEURISTIC
 from rca.evals.runner import Score, eval_database_url, record, recreate_database, run_cases
 from rca.logging_setup import configure_logging
+from rca.telemetry import setup_tracing
 
 
 def settings() -> Settings:
@@ -77,6 +78,7 @@ def main(argv: list[str]) -> int:
     rec.add_argument("--investigation", type=uuid.UUID, help="export this run's calls instead of a new heuristic run")
     args = parser.parse_args(argv)
     configure_logging("WARNING")
+    setup_tracing("rca-evals", os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT"))  # traces only when asked for
 
     if args.command == "record":
         if not (args.expect_commit or args.expect_function):

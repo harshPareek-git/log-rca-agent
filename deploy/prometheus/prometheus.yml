@@ -1,4 +1,5 @@
-# Local Prometheus: the sample shop's request metrics (deploy/shop/metrics.py).
+# Local Prometheus: the sample shop's request metrics (deploy/shop/metrics.py), and the RCA API's and
+# worker's own (rca.telemetry), which run on the host.
 global:
   scrape_interval: 5s
   evaluation_interval: 15s
@@ -17,3 +18,9 @@ scrape_configs:
       - targets: ["shop:8000"]
         labels:
           service: shop  # the same label the logs carry in Loki
+  - job_name: rca-api
+    static_configs:
+      - targets: ["host.docker.internal:8000"]
+  - job_name: rca-worker
+    static_configs:
+      - targets: ["host.docker.internal:9101"]

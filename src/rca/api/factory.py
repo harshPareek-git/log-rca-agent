@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 
 import structlog
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from neo4j.exceptions import DriverError, Neo4jError
 
@@ -24,6 +24,7 @@ from rca.db.session import make_engine, make_session_factory
 from rca.graph.driver import make_driver
 from rca.graph.embeddings import make_embedder
 from rca.logging_setup import configure_logging
+from rca.telemetry import setup_tracing
 from rca.ui.routes import STATIC_DIR
 from rca.ui.routes import router as ui_router
 
@@ -51,11 +52,19 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         logger.info("app stopped")
 
 
+def _metrics() -> Response:
+    """Prometheus metrics (rca.telemetry): requests, and whatever else this process counted."""
+    from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
+
+    return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     """Build a new app. Without settings, reads env / .env now, so a missing setting
     stops startup with a ConfigError instead of failing on the first request."""
     settings = settings or get_settings()
     configure_logging(settings.log_level)
+    setup_tracing("rca-api", settings.otel_exporter_otlp_endpoint)
     app = FastAPI(title="Log RCA Agent", lifespan=lifespan)
     app.state.settings = settings
     app.middleware("http")(request_context)
@@ -69,6 +78,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(webhooks_router)
     app.include_router(ui_router)
     app.mount("/ui/static", StaticFiles(directory=STATIC_DIR), name="ui-static")
+    app.add_api_route("/metrics", _metrics, include_in_schema=False)
     app.add_exception_handler(DriverError, _graph_unavailable)
     app.add_exception_handler(Neo4jError, _graph_unavailable)
     return app

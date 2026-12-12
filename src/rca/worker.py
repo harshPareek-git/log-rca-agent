@@ -22,6 +22,7 @@ from rca.jobs import BUILD_CONTEXT, INVESTIGATE, QUEUE_NAME, build_context_pack,
 from rca.logging_setup import configure_logging
 from rca.publish import PUBLISH, publish_report
 from rca.repos.sync import SYNC_REPO, sync_repo
+from rca.telemetry import setup_tracing
 
 settings = get_settings()
 
@@ -29,6 +30,11 @@ settings = get_settings()
 async def startup(ctx: dict[str, Any]) -> None:
     """Once per worker process, before it takes jobs: one engine and session factory, shared."""
     configure_logging(settings.log_level)
+    setup_tracing("rca-worker", settings.otel_exporter_otlp_endpoint)
+    if settings.worker_metrics_port:
+        from prometheus_client import start_http_server
+
+        start_http_server(settings.worker_metrics_port)  # investigations, tools, tokens, cost (rca.telemetry)
     ctx["engine"] = make_engine(settings)
     ctx["session_factory"] = make_session_factory(ctx["engine"])
     ctx["settings"] = settings

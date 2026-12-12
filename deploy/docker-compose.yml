@@ -132,6 +132,8 @@ services:
       - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./prometheus/rules.yml:/etc/prometheus/rules.yml:ro
       - promdata:/prometheus
+    extra_hosts:
+      - "host.docker.internal:host-gateway"  # the RCA API and worker on the host (needed on Linux)
     ports:
       - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
     healthcheck:
@@ -139,6 +141,16 @@ services:
       interval: 5s
       timeout: 3s
       retries: 30
+    restart: unless-stopped
+
+  jaeger:
+    # Traces: the API and worker send spans here over OTLP/HTTP when
+    # OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318. UI: http://localhost:16686
+    image: jaegertracing/jaeger:2.5.0
+    profiles: [observability]
+    ports:
+      - "127.0.0.1:${JAEGER_UI_PORT:-16686}:16686"
+      - "127.0.0.1:${OTLP_HTTP_PORT:-4318}:4318"
     restart: unless-stopped
 
   alertmanager:

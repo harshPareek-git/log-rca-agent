@@ -1254,6 +1254,38 @@ uv run python -m rca.evals record INCIDENT_ID --name v2-timeout-key-rename \
 
 Recorded outputs are the redacted ones the model saw. Check a case before committing it.
 
+## Traces and metrics
+
+**Traces** (OpenTelemetry), exported over OTLP/HTTP when `OTEL_EXPORTER_OTLP_ENDPOINT` is set.
+Compose's observability profile runs Jaeger for them:
+
+```bash
+docker compose -f deploy/docker-compose.yml --profile observability up -d jaeger
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318   # for the API, the worker and rca.evals
+# UI: http://localhost:16686 (services rca-api, rca-worker, rca-evals)
+```
+
+An investigation is one trace:
+
+- an `investigation` span, with the incident, investigation id, status, stop reason, turns and cost;
+- under it, an `llm.turn` span per model call. It holds `gen_ai.usage.*` tokens, the cost, and the finish reason. Report requests are numbered -1, -2 and so on;
+- a `tool <name>` span per tool call, with its evidence id, output size, and error flag.
+
+Each HTTP request is a server span, from FastAPI's own telemetry. It continues a caller's
+`traceparent` and carries the `rca.request_id` that the log lines also have. Spans hold ids,
+names, counts and costs, never log lines or tool output.
+
+**Metrics** (Prometheus). The API serves them at `GET /metrics`. Investigations run in the worker,
+which serves them on `:9101` (`WORKER_METRICS_PORT`). Compose's Prometheus scrapes both.
+
+| metric | labels | what |
+|---|---|---|
+| `rca_http_requests_total`, `rca_http_request_seconds` | method, route (template), status | API requests |
+| `rca_investigations_total` | status (done, incomplete, failed, crashed) | finished investigations |
+| `rca_investigation_seconds`, `rca_investigation_cost_usd` | | per investigation |
+| `rca_llm_cost_usd_total`, `rca_llm_tokens_total` | kind (input, output, cache reads and writes) | model spend |
+| `rca_tool_calls_total`, `rca_tool_call_seconds` | tool, outcome (ok, error) | tool calls and errors |
+
 ## Git history
 
 When a release is indexed, its **previous release** is the nearest ancestor commit that is
