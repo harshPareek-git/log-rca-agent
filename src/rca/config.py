@@ -11,6 +11,8 @@ from typing import Literal
 from pydantic import Field, SecretStr, ValidationError, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from rca.auth import ApiUser
+
 # src/rca/config.py -> parents[0]=src/rca, [1]=src, [2]=project root
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 ENV_FILE = PROJECT_ROOT / ".env"
@@ -94,6 +96,9 @@ class Settings(DatabaseSettings):
     alert_merge_minutes: int = Field(default=30, ge=0, le=1440)
     # POST /webhooks/github: the webhook's secret (HMAC-SHA256 of the body). Unset: the endpoint refuses all.
     github_webhook_secret: SecretStr | None = None
+    # API callers (rca.auth): a JSON list of {"name", "role", "token_sha256"}; make entries with
+    # `uv run python -m rca.auth new-token NAME ROLE`. Empty: nobody can review.
+    api_users: list[ApiUser] = Field(default_factory=list)
     # Extra redaction rules (regexes) on top of rca.agent.redaction's built-in ones, as a JSON list:
     # REDACT_PATTERNS='["cust-[0-9]{6}"]'. Every match becomes [REDACTED:custom].
     redact_patterns: list[str] = Field(default_factory=list)

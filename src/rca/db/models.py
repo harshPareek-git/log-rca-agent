@@ -20,7 +20,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from rca.core.models import IncidentStatus, InvestigationStatus, RepoSyncStatus, RunStatus
+from rca.core.models import IncidentStatus, InvestigationStatus, RepoSyncStatus, ReviewStatus, RunStatus, Verdict
 from rca.db.base import Base
 
 __all__ = ["Deployment", "Incident", "IncidentStatus", "InvestigationStatus", "Repo", "RepoSyncStatus", "Service"]
@@ -184,11 +184,50 @@ class Investigation(Base):
     cost_usd: Mapped[float] = mapped_column(Float, default=0.0, server_default="0")
     stop_reason: Mapped[str | None] = mapped_column(String(100))  # why it ended: end_turn, budget:tool_calls...
     error: Mapped[str | None] = mapped_column(Text)
+    review_status: Mapped[ReviewStatus] = mapped_column(
+        _text_enum(ReviewStatus, "review_status"), default=ReviewStatus.DRAFT, server_default=ReviewStatus.DRAFT.value
+    )
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     def __repr__(self) -> str:
         return f"<Investigation {self.id} {self.status}>"
+
+
+class HypothesisReview(Base):
+    """A reviewer's current verdict on one hypothesis of a report. Every change is also a ReviewEvent."""
+
+    __tablename__ = "hypothesis_reviews"
+    __table_args__ = (UniqueConstraint("investigation_id", "hypothesis", name="uq_hypothesis_reviews_hypothesis"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        primary_key=True, default=uuid.uuid4, server_default=func.gen_random_uuid()
+    )
+    investigation_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("investigations.id", ondelete="CASCADE"),
+                                                        index=True)
+    hypothesis: Mapped[str] = mapped_column(String(40))  # root_cause, ruled_out[1], ...
+    text: Mapped[str] = mapped_column(Text)  # what was judged, kept with the verdict for evals
+    verdict: Mapped[Verdict] = mapped_column(_text_enum(Verdict, "verdict"))
+    note: Mapped[str] = mapped_column(Text)
+    reviewer: Mapped[str] = mapped_column(String(100))
+    reviewed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ReviewEvent(Base):
+    """Append-only history of a report's review: verdicts and status changes, who and when."""
+
+    __tablename__ = "review_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)  # also the order
+    investigation_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("investigations.id", ondelete="CASCADE"),
+                                                        index=True)
+    actor: Mapped[str] = mapped_column(String(100))
+    action: Mapped[str] = mapped_column(String(20))  # verdict | status
+    hypothesis: Mapped[str | None] = mapped_column(String(40))
+    from_value: Mapped[str | None] = mapped_column(String(20))
+    to_value: Mapped[str] = mapped_column(String(20))
+    note: Mapped[str | None] = mapped_column(Text)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class Evidence(Base):

@@ -62,6 +62,19 @@ class RunStatus(StrEnum):
     FAILED = "failed"
 
 
+class ReviewStatus(StrEnum):
+    """A finished investigation's report, as people have checked it (rca.review)."""
+
+    DRAFT = "draft"  # as the agent wrote it; verdicts can be set
+    REVIEWED = "reviewed"  # every hypothesis accepted or rejected
+    PUBLISHED = "published"
+
+
+class Verdict(StrEnum):
+    ACCEPTED = "accepted"
+    REJECTED = "rejected"
+
+
 class InvestigationStatus(StrEnum):
     """State of the background investigation job, separate from the incident's own status:
     an incident can be `open` while its investigation is `done`."""
@@ -149,6 +162,7 @@ class InvestigationSummary(BaseModel):
     usage: dict[str, Any]
     stop_reason: str | None
     error: str | None
+    review_status: ReviewStatus
     started_at: datetime
     finished_at: datetime | None
 
@@ -158,6 +172,54 @@ class InvestigationOut(InvestigationSummary):
 
     transcript: list[dict[str, Any]]
     report: dict[str, Any] | None
+
+
+# --- Review (rca.review) -----------------------------------------------------------------------
+
+HYPOTHESIS_KEY_PATTERN = r"^(root_cause|contributing_factors\[\d{1,3}\]|ruled_out\[\d{1,3}\])$"
+
+
+class VerdictIn(BaseModel):
+    """Body of PUT /investigations/{id}/review/hypotheses/{key}."""
+
+    verdict: Verdict
+    note: str = Field(min_length=1, max_length=2000, description="Why: what the reviewer checked")
+
+
+class StatusChangeIn(BaseModel):
+    """Body of POST /investigations/{id}/review/status."""
+
+    to: ReviewStatus
+    note: str | None = Field(default=None, max_length=2000, description="Required to reopen a report")
+    expected: ReviewStatus | None = Field(default=None, description="The status you saw; 409 if it changed since")
+
+
+class HypothesisOut(BaseModel):
+    key: str  # root_cause, contributing_factors[0], ruled_out[1], ...
+    text: str
+    verdict: Verdict | None
+    note: str | None
+    reviewer: str | None
+    reviewed_at: datetime | None
+
+
+class ReviewEventOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    actor: str
+    action: str  # verdict | status
+    hypothesis: str | None
+    from_value: str | None
+    to_value: str
+    note: str | None
+    at: datetime
+
+
+class ReviewOut(BaseModel):
+    investigation_id: uuid.UUID
+    status: ReviewStatus
+    hypotheses: list[HypothesisOut]
+    history: list[ReviewEventOut]  # oldest first
 
 
 # --- Repos -------------------------------------------------------------------------------------

@@ -1121,6 +1121,38 @@ htmx, which is vendored in `src/rca/ui/static`, so nothing loads from a CDN.
   - The context pack: top suspects with their commits, and the deploy timeline.
   - An **Investigate** button, with the same rules as `POST /incidents/{id}/investigate`.
 
+## Reviewing a report
+
+A finished investigation's report starts as a **draft**. Reviewers judge each hypothesis (the
+root cause, each contributing factor, each "ruled out"), then move the report along:
+
+```
+draft ──(every hypothesis has a verdict)──▶ reviewed ──▶ published
+  ▲                                            │            │
+  └──────────────── reopen, with a note ◀──────┴────────────┘
+```
+
+| Call | Who | What |
+|---|---|---|
+| `GET /investigations/{id}/review` | anyone | status, each hypothesis with its verdict, full history |
+| `PUT /investigations/{id}/review/hypotheses/{key}` `{"verdict": "accepted"\|"rejected", "note": "..."}` | reviewer | only while draft; `key` is `root_cause`, `contributing_factors[0]`, `ruled_out[1]`... |
+| `POST /investigations/{id}/review/status` `{"to": "reviewed", "expected": "draft"}` | reviewer | 409 if the move isn't allowed, or the status is no longer `expected` |
+
+Every verdict and status change is appended to `review_events`: who, when, from what, to what, and the
+note. Nothing is overwritten. Verdicts on reviewed reports are the feedback the evals use
+(`rca.db.reviews.feedback`).
+
+**Who is a reviewer.** Callers send `Authorization: Bearer <token>`. `API_USERS` lists each user with a
+role (`viewer` < `reviewer` < `admin`) and the token's SHA-256 only. To make one:
+
+```bash
+uv run python -m rca.auth new-token alice reviewer
+# prints the token (give it to alice) and the API_USERS entry to add, e.g.
+# API_USERS='[{"name": "alice", "role": "reviewer", "token_sha256": "..."}]'
+```
+
+The incident page shows the review status, the verdicts and the history (read-only).
+
 ## Git history
 
 When a release is indexed, its **previous release** is the nearest ancestor commit that is

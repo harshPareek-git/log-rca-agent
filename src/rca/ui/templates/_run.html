@@ -24,6 +24,20 @@
   {% if report.ruled_out %}<h3>Ruled out</h3><ul>{% for r in report.ruled_out %}<li><b>{{ r.hypothesis }}</b>: {{ r.reason }} {{ cite(r.evidence) }}</li>{% endfor %}</ul>{% endif %}
   {% if report.remediation %}<h3>Remediation</h3><ul>{% for r in report.remediation %}<li>{{ r.action }} <span class="badge">{{ r.when }}</span></li>{% endfor %}</ul>{% endif %}
 </div>
+<div class="review">
+  <h3>Review <span class="badge review-{{ review.status.value }}">{{ review.status.value }}</span></h3>
+  <p class="small muted">Reviewers set verdicts and status through the API (PUT …/review/hypotheses/{key}, POST …/review/status).</p>
+  <ul>{% for h in review.hypotheses %}
+    <li><code>{{ h.key }}</code> {{ h.text }}
+      {% if h.verdict %}<span class="badge verdict-{{ h.verdict.value }}">{{ h.verdict.value }}</span>
+        <span class="small muted">{{ h.reviewer }}, {{ h.reviewed_at | t }}: {{ h.note }}</span>
+      {% else %}<span class="badge">no verdict</span>{% endif %}</li>
+  {% endfor %}</ul>
+  {% if review.history %}<details><summary>History ({{ review.history | length }})</summary><ol class="small">
+    {% for e in review.history %}<li>{{ e.at | t }} · {{ e.actor }} · {{ e.action }}{% if e.hypothesis %} <code>{{ e.hypothesis }}</code>{% endif %}:
+      {{ e.from_value or "–" }} → {{ e.to_value }}{% if e.note %} <span class="muted">({{ e.note }})</span>{% endif %}</li>{% endfor %}
+  </ol></details>{% endif %}
+</div>
 {% elif report_meta.text %}
 <div class="report"><h3>Notes</h3><p>{{ report_meta.text }}</p></div>
 {% endif %}

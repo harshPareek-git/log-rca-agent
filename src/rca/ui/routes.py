@@ -21,6 +21,7 @@ from rca.api.deps import DbSession, OptionalJobQueue
 from rca.core.models import IncidentStatus
 from rca.db import incidents as incident_queries
 from rca.db import investigations as runs
+from rca.db import reviews
 from rca.db.alerts import alerts_of
 from rca.jobs import INVESTIGATE, investigation_job_id
 
@@ -69,8 +70,9 @@ async def _run_context(session: DbSession, incident_id: uuid.UUID) -> dict[str, 
     run = await runs.latest_investigation(session, incident_id)
     evidence = await list_evidence(session, run.id) if run is not None else []
     report = (run.report or {}) if run is not None else {}
+    review = await reviews.review_of(session, run) if run is not None and report.get("report") else None
     return {"incident": incident, "run": run, "evidence": evidence, "report": report.get("report"),
-            "report_meta": report}
+            "report_meta": report, "review": review}
 
 
 @router.get("/incidents/{incident_id}", response_class=HTMLResponse)
