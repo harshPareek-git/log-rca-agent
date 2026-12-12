@@ -10,6 +10,7 @@ followed by a Python traceback when something crashes.
 """
 
 import logging
+import time
 import random
 import tomllib
 from itertools import count
@@ -74,6 +75,14 @@ def release_stock(order_id: int, items: dict[str, int]) -> None:
 
 # --- payment -----------------------------------------------------------------------------------
 
+def confirm_charge(order_id: int, timeout: float) -> None:
+    """Poll fakepay until it confirms the charge (it takes ~0.3s)."""
+    deadline = time.monotonic() + timeout / 10  # poll for a tenth of the gateway timeout
+    while time.monotonic() < deadline:
+        time.sleep(0.05)
+    raise TimeoutError(f"fakepay did not confirm order {order_id} within {timeout / 10:.1f}s")
+
+
 def charge_card(order_id: int, amount: float, card: str) -> str:
     settings = CONFIG["payment"]
     timeout = settings["timeout_s"]
@@ -81,6 +90,7 @@ def charge_card(order_id: int, amount: float, card: str) -> str:
                      order_id, amount, CONFIG["shop"]["currency"], settings["gateway"], timeout)
     if random.random() < settings["decline_rate"]:
         raise PaymentDeclined(f"card ending {card[-4:]} declined")
+    confirm_charge(order_id, timeout)
     receipt = f"rcpt-{order_id}"
     payment_log.info("order_id=%d Charged ok receipt=%s", order_id, receipt)
     return receipt
