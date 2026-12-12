@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Incidents{% endblock %} · Log RCA Agent</title>
+  <link rel="stylesheet" href="/ui/static/app.css">
+  <script src="/ui/static/htmx.min.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <a href="/ui/incidents" class="brand">Log RCA Agent</a>
+    <nav><a href="/ui/incidents">Incidents</a> <a href="/docs">API</a></nav>
+  </header>
+  <main>{% block main %}{% endblock %}</main>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

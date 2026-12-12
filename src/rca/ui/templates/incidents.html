@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block main %}
+<h1>Incidents</h1>
+<form class="filters" hx-get="/ui/incidents/rows" hx-target="#rows" hx-trigger="change" hx-push-url="false">
+  <label>Status
+    <select name="status">
+      <option value="" {% if not status %}selected{% endif %}>any</option>
+      {% for s in ["open", "investigating", "resolved"] %}
+      <option value="{{ s }}" {% if status == s %}selected{% endif %}>{{ s }}</option>
+      {% endfor %}
+    </select>
+  </label>
+</form>
+<div id="rows" hx-get="/ui/incidents/rows{% if status %}?status={{ status }}{% endif %}" hx-trigger="every 5s" hx-swap="innerHTML">
+  {% include "_incident_rows.html" %}
+</div>
+{% endblock %}

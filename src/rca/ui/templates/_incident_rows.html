@@ -1,0 +1,19 @@
+<table class="list">
+  <thead><tr><th>Started</th><th>Service</th><th>Title</th><th>Status</th><th>Investigation</th></tr></thead>
+  <tbody>
+  {% for i in incidents %}
+    <tr>
+      <td>{{ i.started_at | t }}</td>
+      <td>{{ i.service }}</td>
+      <td><a href="/ui/incidents/{{ i.id }}">{{ i.title }}</a></td>
+      <td><span class="badge {{ i.status.value }}">{{ i.status.value }}</span></td>
+      <td><span class="badge {{ i.investigation_status.value if i.investigation_status else 'none' }}">{{ i.investigation_status.value if i.investigation_status else "—" }}</span></td>
+    </tr>
+  {% else %}
+    <tr><td colspan="5" class="muted">No incidents.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+<p class="muted">{{ total }} incident{{ "" if total == 1 else "s" }}{% if total > page %} ·
+  {% if offset > 0 %}<a href="?offset={{ [offset - page, 0] | max }}{% if status %}&status={{ status }}{% endif %}">newer</a>{% endif %}
+  {% if offset + page < total %}<a href="?offset={{ offset + page }}{% if status %}&status={{ status }}{% endif %}">older</a>{% endif %}{% endif %}</p>

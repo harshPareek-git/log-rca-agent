@@ -1,0 +1,40 @@
+{% if not run %}
+<p class="muted">No investigation yet.</p>
+{% else %}
+<p class="meta"><span class="badge {{ run.status.value }}">{{ run.status.value }}</span>
+  {% if run.stop_reason %}<code>{{ run.stop_reason }}</code>{% endif %} · {{ run.model }} ·
+  ${{ "%.4f" | format(run.cost_usd or 0) }} · started {{ run.started_at | t }}</p>
+{% if run.error %}<p class="error">{{ run.error }}</p>{% endif %}
+
+{% if report %}
+<div class="report">
+  {% macro cite(ids) %}{% for e in ids %}<button class="cite" hx-get="/ui/investigations/{{ run.id }}/evidence/{{ e }}" hx-target="#evidence-detail">{{ e }}</button>{% endfor %}{% endmacro %}
+  {% if report_meta.partial %}<p class="warn">Partial report: the investigation was stopped before it concluded.</p>{% endif %}
+  {% if not report_meta.valid %}<p class="warn">Citation problems: {{ report_meta.problems | join("; ") }}</p>{% endif %}
+  <h3>Summary</h3><p>{{ report.summary.text }} {{ cite(report.summary.evidence) }}</p>
+  <h3>Impact</h3><p>{{ report.impact.text }} {{ cite(report.impact.evidence) }}</p>
+  <h3>Root cause <span class="badge conf-{{ report.confidence }}">{{ report.confidence }} confidence</span></h3>
+  <p>{{ report.root_cause.summary }} {{ cite(report.root_cause.evidence) }}</p>
+  <p class="small">{% if report.root_cause.commit %}commit <code>{{ report.root_cause.commit }}</code>{% endif %}
+    {% if report.root_cause.function %} · <code>{{ report.root_cause.function }}</code>{% endif %}
+    {% if report.root_cause.path %} · {{ report.root_cause.path }}{% if report.root_cause.line %}:{{ report.root_cause.line }}{% endif %}{% endif %}</p>
+  <p class="small muted">{{ report.confidence_reason }}</p>
+  {% if report.timeline %}<h3>Timeline</h3><ul>{% for t in report.timeline %}<li><span class="muted">{{ t.time }}</span> {{ t.event }} {{ cite(t.evidence) }}</li>{% endfor %}</ul>{% endif %}
+  {% if report.contributing_factors %}<h3>Contributing factors</h3><ul>{% for c in report.contributing_factors %}<li>{{ c.text }} {{ cite(c.evidence) }}</li>{% endfor %}</ul>{% endif %}
+  {% if report.ruled_out %}<h3>Ruled out</h3><ul>{% for r in report.ruled_out %}<li><b>{{ r.hypothesis }}</b>: {{ r.reason }} {{ cite(r.evidence) }}</li>{% endfor %}</ul>{% endif %}
+  {% if report.remediation %}<h3>Remediation</h3><ul>{% for r in report.remediation %}<li>{{ r.action }} <span class="badge">{{ r.when }}</span></li>{% endfor %}</ul>{% endif %}
+</div>
+{% elif report_meta.text %}
+<div class="report"><h3>Notes</h3><p>{{ report_meta.text }}</p></div>
+{% endif %}
+
+<h3>Evidence ({{ evidence | length }})</h3>
+<ul class="evidence">
+  {% for e in evidence %}
+  <li><button class="cite" hx-get="/ui/investigations/{{ run.id }}/evidence/{{ e.id }}" hx-target="#evidence-detail">{{ e.id }}</button>
+    <code>{{ e.tool }}</code>{% if e.is_error %} <span class="badge failed">error</span>{% endif %}
+    <span class="small muted">{{ e.args | tojson | truncate(110) }}</span></li>
+  {% else %}<li class="muted">None yet.</li>{% endfor %}
+</ul>
+<div id="evidence-detail"></div>
+{% endif %}

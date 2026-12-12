@@ -7,6 +7,7 @@ from contextlib import asynccontextmanager
 import structlog
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from neo4j.exceptions import DriverError, Neo4jError
 
 from rca.api.graph import router as graph_router
@@ -22,6 +23,8 @@ from rca.db.session import make_engine, make_session_factory
 from rca.graph.driver import make_driver
 from rca.graph.embeddings import make_embedder
 from rca.logging_setup import configure_logging
+from rca.ui.routes import STATIC_DIR
+from rca.ui.routes import router as ui_router
 
 logger = structlog.get_logger(__name__)
 
@@ -62,6 +65,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(repos_router)
     app.include_router(graph_router)
     app.include_router(webhooks_router)
+    app.include_router(ui_router)
+    app.mount("/ui/static", StaticFiles(directory=STATIC_DIR), name="ui-static")
     app.add_exception_handler(DriverError, _graph_unavailable)
     app.add_exception_handler(Neo4jError, _graph_unavailable)
     return app

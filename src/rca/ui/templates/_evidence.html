@@ -1,0 +1,5 @@
+<div class="evidence-item">
+  <p><b>{{ item.id }}</b> <code>{{ item.tool }}</code> · {{ item.duration_ms }} ms{% if item.truncated %} · truncated from {{ item.output_chars }} chars{% endif %}</p>
+  <pre class="small">{{ item.args | tojson(indent=2) }}</pre>
+  <pre>{{ item.output }}</pre>
+</div>

@@ -1106,6 +1106,21 @@ endpoint answers 503 to everything.
 - `ping`, other events, other branches, deleted refs and unregistered repos are acknowledged with
   `action: ignored` and a reason.
 
+## Web UI
+
+Open `http://localhost:8000/ui`. The pages are server-rendered with Jinja (autoescaped) and use
+htmx, which is vendored in `src/rca/ui/static`, so nothing loads from a CDN.
+
+- **Incidents**: the list with a status filter. The table refreshes itself every 5 seconds.
+- **Incident page**:
+  - The **live trace**: each agent step as it happens (SSE from `/incidents/{id}/events`). Text
+    is inserted with `textContent`, so nothing from a log line can run in the page.
+  - The **investigation panel**: status, cost, the RCA report with its evidence ids as buttons,
+    and the evidence list. Clicking an id shows that tool call's arguments and output. The panel
+    reloads whenever an `evidence`, `report` or `finished` event arrives.
+  - The context pack: top suspects with their commits, and the deploy timeline.
+  - An **Investigate** button, with the same rules as `POST /incidents/{id}/investigate`.
+
 ## Git history
 
 When a release is indexed, its **previous release** is the nearest ancestor commit that is

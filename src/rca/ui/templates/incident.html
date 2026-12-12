@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}{{ incident.title }}{% endblock %}
+{% block main %}
+<p><a href="/ui/incidents">← Incidents</a></p>
+<h1>{{ incident.title }}</h1>
+<p class="meta">
+  <span>{{ incident.service }}</span> · <span>started {{ incident.started_at | t }}</span> ·
+  <span class="badge {{ incident.status.value }}">{{ incident.status.value }}</span>
+  <span id="investigate">{% include "_investigate.html" %}</span>
+</p>
+{% if alerts %}
+<p class="muted">Alerts: {% for a in alerts %}{{ a.alertname }} ({{ a.status }}, {{ a.notifications }}×){% if not loop.last %}, {% endif %}{% endfor %}</p>
+{% endif %}
+
+<div class="grid">
+  <section>
+    <h2>Live trace</h2>
+    <ol id="trace" class="trace" data-incident="{{ incident.id }}"></ol>
+    <p id="trace-status" class="muted">connecting…</p>
+  </section>
+  <section>
+    <h2>Investigation</h2>
+    <div id="run" hx-get="/ui/incidents/{{ incident.id }}/run" hx-trigger="refresh" hx-swap="innerHTML">
+      {% include "_run.html" %}
+    </div>
+  </section>
+</div>
+
+<section>
+  <h2>Context pack</h2>
+  {% if suspects %}
+  <table class="list"><thead><tr><th>#</th><th>Suspect</th><th>Score</th><th>Why</th></tr></thead><tbody>
+    {% for s in suspects %}
+    <tr><td>{{ loop.index }}</td><td><code>{{ s.symbol }}</code>{% if s.commits %}<div class="small muted">{{ s.commits[0].sha[:10] }} {{ s.commits[0].message }}</div>{% endif %}</td>
+        <td>{{ "%.1f" | format(s.score or 0) }}</td><td class="small">{{ (s.reasons or []) | join("; ") }}</td></tr>
+    {% endfor %}
+  </tbody></table>
+  {% else %}<p class="muted">No suspects yet.</p>{% endif %}
+  {% if timeline %}
+  <h3>Timeline</h3>
+  <ul class="timeline">{% for e in timeline %}<li><span class="muted">{{ e.time }}</span> <b>{{ e.kind }}</b> {{ e.summary }}</li>{% endfor %}</ul>
+  {% endif %}
+</section>
+{% endblock %}
+{% block scripts %}<script src="/ui/static/trace.js" defer></script>{% endblock %}
