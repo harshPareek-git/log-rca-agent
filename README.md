@@ -1016,6 +1016,35 @@ still invalid after that, the run ends `incomplete` (`stop_reason=invalid_report
 report is stored with its problems. `GET /investigations/{id}` returns
 `report = {report, valid, problems, revisions, text}`.
 
+## Budgets, caching and refusals
+
+Each investigation runs under four caps (`rca/agent/budget.py`):
+
+| Setting | Default | Counts |
+|---|---|---|
+| `AGENT_MAX_SECONDS` | 900 | wall clock, checked after every model turn and every batch of tool calls |
+| `AGENT_MAX_TOOL_CALLS` | 60 | tool calls (evidence items) |
+| `AGENT_MAX_TOTAL_TOKENS` | 3,000,000 | input (cached included) plus output, summed over every request |
+| `AGENT_MAX_COST_USD` | 5.0 | dollars at list prices |
+
+Cost is computed per response, from the model that actually answered (a fallback can differ). It
+uses list prices: for Opus 5.5, $4 input, $20 output, $5 cache write and $0.20 cache read per
+million tokens. An unknown model is costed at the highest price, never as free. Cost is saved on
+the investigation after every turn (`cost_usd`).
+
+When a cap is reached, tool calls that were requested but not run get a "not run" result. The
+model is then asked once for a **partial report** from the evidence it has. The run ends
+`incomplete` with `stop_reason=budget:<cap>`. The report is stored with `partial: true` and a
+budget summary. The same happens when the turn limit or `max_tokens` stops the loop.
+
+Caching: the system prompt block carries a cache breakpoint, which covers the tools in front of
+it. The request also sets top-level `cache_control`, so each turn reads the conversation so far
+from the cache.
+
+Refusals: with `AGENT_FALLBACKS`, a request a safety classifier declines is retried server-side
+on a fallback model. If the run still ends with `stop_reason=refusal`, it is marked
+`incomplete`, and no report is requested.
+
 ## Git history
 
 When a release is indexed, its **previous release** is the nearest ancestor commit that is

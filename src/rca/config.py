@@ -82,6 +82,11 @@ class Settings(DatabaseSettings):
     agent_effort: Literal["low", "medium", "high", "xhigh", "max"] = "high"
     agent_max_tokens: int = Field(default=16_000, ge=1024, le=128_000)  # per response
     agent_fallbacks: bool = True  # server-side refusal fallbacks (beta), see rca.agent.runner
+    # Budgets per investigation (rca.agent.budget): reaching one ends the run `incomplete`, with a partial report.
+    agent_max_seconds: float = Field(default=900, gt=0, le=7200)
+    agent_max_tool_calls: int = Field(default=60, ge=1, le=500)
+    agent_max_total_tokens: int = Field(default=3_000_000, ge=10_000)  # input (cached too) + output
+    agent_max_cost_usd: float = Field(default=5.0, gt=0, le=500)
     # Extra redaction rules (regexes) on top of rca.agent.redaction's built-in ones, as a JSON list:
     # REDACT_PATTERNS='["cust-[0-9]{6}"]'. Every match becomes [REDACTED:custom].
     redact_patterns: list[str] = Field(default_factory=list)

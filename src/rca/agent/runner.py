@@ -24,6 +24,7 @@ from anthropic import AsyncAnthropic
 from neo4j import AsyncDriver
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from rca.agent.budget import Budget
 from rca.agent.codegraph import connect_code_graph
 from rca.agent.evidence import EvidenceStore, list_evidence, render
 from rca.agent.prompt import SYSTEM_PROMPT, first_message
@@ -53,6 +54,7 @@ from rca.repos.sync import checkout_dir
 logger = structlog.get_logger(__name__)
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 MAX_TURNS = 40
+REPORT_SECONDS = 300.0  # HTTP timeout of a report request; it runs even after the wall clock ran out
 USAGE_KEYS = ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
 
 Event = dict[str, Any]
@@ -92,6 +94,9 @@ class RunResult:
     report: RCAReport | None = None
     report_problems: list[str] = field(default_factory=list)
     revisions: int = 0
+    partial: bool = False  # the report was written before the investigation concluded
+    cost_usd: float = 0.0
+    budget: dict[str, Any] = field(default_factory=dict)
 
 
 def _jsonable(value: Any) -> Any:
@@ -181,6 +186,7 @@ def request_params(settings: Settings, tools: list[Any], first: str) -> dict[str
         "tools": tools,
         "messages": [{"role": "user", "content": first}],
         "max_iterations": MAX_TURNS,
+        "cache_control": {"type": "ephemeral"},  # automatic caching: each turn reads the conversation so far
     }
     if settings.agent_fallbacks:
         params["betas"] = [FALLBACK_BETA]
@@ -198,8 +204,25 @@ def api_messages(transcript: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [{"role": m["role"], "content": m["content"]} for m in transcript]
 
 
+def close_turn(transcript: list[dict[str, Any]], text: str) -> None:
+    """Add a user message `text`, answering any tool calls the last turn left pending (they were not run)
+    and merging into a trailing user message, so the conversation stays valid."""
+    blocks: list[dict[str, Any]] = []
+    last = transcript[-1]
+    if last["role"] == "assistant":
+        blocks = [{"type": "tool_result", "tool_use_id": b["id"], "is_error": True,
+                   "content": "Not run: the investigation was stopped."}
+                  for b in last["content"] if isinstance(b, dict) and b.get("type") == "tool_use"]
+        transcript.append({"role": "user", "content": [*blocks, {"type": "text", "text": text}]})
+    elif isinstance(last["content"], list):
+        last["content"] = [*last["content"], {"type": "text", "text": text}]
+    else:
+        last["content"] = [{"type": "text", "text": last["content"]}, {"type": "text", "text": text}]
+
+
 async def write_report(client: AsyncAnthropic, settings: Settings, tools: list[Any], transcript: list[dict[str, Any]],
-                       evidence: dict[str, str], result: "RunResult") -> None:
+                       evidence: dict[str, str], result: "RunResult", budget: Budget | None = None,
+                       note: str | None = None, max_revisions: int = MAX_REVISIONS) -> None:
     """Ask for the RCAReport (structured output) and check its citations; send problems back to be
     fixed, up to MAX_REVISIONS times. Appends every exchange to `transcript`; sets result.report
     (None if no valid one came back), result.report_problems and result.revisions."""
@@ -208,11 +231,13 @@ async def write_report(client: AsyncAnthropic, settings: Settings, tools: list[A
     params["tools"] = [t.to_dict() for t in tools]
     params["tool_choice"] = {"type": "none"}
     params["output_config"] = {**params["output_config"], "format": report_format()}
-    transcript.append({"role": "user", "content": REPORT_REQUEST})
-    for attempt in range(MAX_REVISIONS + 1):
+    close_turn(transcript, REPORT_REQUEST if note is None else f"{note}\n\n{REPORT_REQUEST}")
+    for attempt in range(max_revisions + 1):
         params["messages"] = api_messages(transcript)
         message = await client.beta.messages.create(**params)
         add_usage(result.usage, message.usage)
+        if budget is not None:
+            budget.add_usage(message.model, message.usage)
         transcript.append(assistant_entry(message))
         result.revisions = attempt
         if message.stop_reason in ("refusal", "max_tokens"):
@@ -224,7 +249,7 @@ async def write_report(client: AsyncAnthropic, settings: Settings, tools: list[A
         result.report, result.report_problems = report, problems
         if not problems:
             return
-        if attempt < MAX_REVISIONS:
+        if attempt < max_revisions:
             transcript.append({"role": "user", "content": revision_request(problems)})
 
 
@@ -241,7 +266,10 @@ async def investigate(incident_id: uuid.UUID, *, session_factory: async_sessionm
         if on_event is not None:
             await on_event({"investigation_id": str(run_id), **event})
 
+    budget = Budget.from_settings(settings)
+
     async def on_evidence(item: Any) -> None:
+        budget.tool_called()
         await emit({"type": "evidence", "evidence_id": item.id, "tool": item.tool, "args": item.args,
                     "is_error": item.is_error, "chars": item.output_chars})
 
@@ -253,7 +281,7 @@ async def investigate(incident_id: uuid.UUID, *, session_factory: async_sessionm
     transcript: list[dict[str, Any]] = [{"role": "user", "content": first}]
     await emit({"type": "started", "model": settings.agent_model})
     try:
-        client = client or make_client(settings)
+        client = (client or make_client(settings)).with_options(timeout=max(30.0, budget.max_seconds))
         async with open_connectors(settings, session_factory, driver, connectors) as conn:
             checkout = conn.get("checkout")
             if checkout is None and repo is not None and (checkout_dir(settings, repo.name) / ".git").exists():
@@ -266,30 +294,56 @@ async def investigate(incident_id: uuid.UUID, *, session_factory: async_sessionm
             tools = build_tools(ctx)
             runner = client.beta.messages.tool_runner(**request_params(settings, tools, first))
             last = None
+            over: str | None = None
+            # The wall clock is checked between steps (never cancelling a step: that could cut an evidence
+            # write in half); a single request can't run past it by more than its own HTTP timeout.
             async for message in runner:
                 last = message
                 result.turns += 1
                 add_usage(result.usage, message.usage)
+                budget.add_usage(message.model, message.usage)
                 transcript.append(assistant_entry(message))
                 for block in message.content:
                     if block.type == "text" and block.text.strip():
                         await emit({"type": "text", "text": block.text[:2000]})
                     elif block.type == "tool_use":
                         await emit({"type": "tool_call", "tool": block.name, "input": _jsonable(block.input)})
-                if message.stop_reason == "tool_use":
+                over = budget.exceeded()
+                if message.stop_reason == "tool_use" and over is None:
                     response = await runner.generate_tool_call_response()  # cached: the runner reuses it
                     if response is not None:
                         transcript.append(_jsonable(response))
-                await _save(session_factory, run_id, transcript=transcript, usage=dict(result.usage))
+                    over = budget.exceeded()
+                await _save(session_factory, run_id, transcript=transcript, usage=dict(result.usage),
+                            cost_usd=budget.cost_usd)
+                if over is not None:
+                    break
             result.stop_reason = last.stop_reason if last is not None else None
             result.final_text = final_text(last) if last is not None else ""
+            if over is not None:
+                result.stop_reason = f"budget:{over}"
+                log.warning("investigation_budget_exceeded", budget=over, **budget.summary())
+                await emit({"type": "budget_exceeded", "budget": over})
             result.status = RunStatus.DONE if result.stop_reason == "end_turn" else RunStatus.INCOMPLETE
-            if result.status is RunStatus.DONE:
+            if result.stop_reason == "refusal":
+                result.partial = True  # declined even after fallbacks: asking again for a report won't help
+            elif last is not None:
+                result.partial = result.status is not RunStatus.DONE
+                note = None if not result.partial else (
+                    f"The investigation was stopped ({result.stop_reason}) before it concluded. Write the report "
+                    "from the evidence you have; say what is still unknown and set confidence accordingly.")
                 await emit({"type": "report", "status": "writing"})
                 async with session_factory() as session:
                     evidence = {e.id: render(e) for e in await list_evidence(session, run_id)}
-                await write_report(client, settings, tools, transcript, evidence, result)
-                if result.report_problems:
+                try:
+                    await write_report(client.with_options(timeout=REPORT_SECONDS), settings, tools, transcript,
+                                       evidence, result, budget, note,
+                                       max_revisions=0 if result.partial else MAX_REVISIONS)
+                except anthropic.APIError as e:
+                    if not result.partial:
+                        raise
+                    result.report_problems = [f"no partial report: {e.__class__.__name__}"]
+                if result.report_problems and not result.partial:
                     result.status, result.stop_reason = RunStatus.INCOMPLETE, "invalid_report"
     except (anthropic.APIError, anthropic.CredentialsError, TypeError) as e:
         if isinstance(e, TypeError) and "authentication method" not in str(e):
@@ -302,7 +356,7 @@ async def investigate(incident_id: uuid.UUID, *, session_factory: async_sessionm
         else:
             result.status, result.stop_reason = RunStatus.FAILED, f"api_error:{e.__class__.__name__}"
         log.error("investigation_api_error", error=message[:500])
-        await _save(session_factory, run_id, transcript=transcript, usage=dict(result.usage))
+        await _save(session_factory, run_id, transcript=transcript, usage=dict(result.usage), cost_usd=budget.cost_usd)
         await _finish(session_factory, run_id, result.status, stop_reason=result.stop_reason, error=message[:2000])
         await emit({"type": "finished", "status": result.status.value, "error": message[:500]})
         return result
@@ -310,10 +364,15 @@ async def investigate(incident_id: uuid.UUID, *, session_factory: async_sessionm
         await _finish(session_factory, run_id, RunStatus.FAILED, stop_reason="crashed", error=repr(e)[:2000])
         await emit({"type": "finished", "status": "failed", "error": repr(e)[:500]})
         raise
+    result.cost_usd, result.budget = budget.cost_usd, budget.summary()
     report = {"text": result.final_text, "report": as_dict(result.report), "valid": not result.report_problems,
-              "problems": result.report_problems, "revisions": result.revisions}
-    await _save(session_factory, run_id, transcript=transcript, usage=dict(result.usage), report=report)
+              "problems": result.report_problems, "revisions": result.revisions, "partial": result.partial,
+              "budget": result.budget}
+    await _save(session_factory, run_id, transcript=transcript, usage=dict(result.usage), report=report,
+                cost_usd=budget.cost_usd)
     await _finish(session_factory, run_id, result.status, stop_reason=result.stop_reason)
-    log.info("investigation_finished", status=result.status.value, turns=result.turns, usage=result.usage)
-    await emit({"type": "finished", "status": result.status.value, "stop_reason": result.stop_reason})
+    log.info("investigation_finished", status=result.status.value, turns=result.turns, usage=result.usage,
+             cost_usd=round(budget.cost_usd, 4))
+    await emit({"type": "finished", "status": result.status.value, "stop_reason": result.stop_reason,
+                "cost_usd": round(budget.cost_usd, 6)})
     return result
