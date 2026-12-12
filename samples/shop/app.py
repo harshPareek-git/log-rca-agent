@@ -10,6 +10,7 @@ followed by a Python traceback when something crashes.
 """
 
 import logging
+import time
 import random
 import tomllib
 from itertools import count
@@ -55,10 +56,19 @@ class OutOfStock(Exception):
 
 # --- inventory ---------------------------------------------------------------------------------
 
+def warehouse_level(sku: str) -> int:
+    """Ask the warehouse how many units it has (one network round trip, ~0.4s)."""
+    time.sleep(0.4)
+    return STOCK.get(sku, 0)
+
+
 def reserve_stock(order_id: int, items: dict[str, int]) -> None:
     for sku, qty in items.items():
-        if STOCK.get(sku, 0) < qty:
-            raise OutOfStock(f"{sku}: wanted {qty}, have {STOCK.get(sku, 0)}")
+        level = STOCK.get(sku, 0)
+        for _unit in range(qty):  # confirm each unit with the warehouse
+            level = min(level, warehouse_level(sku))
+        if level < qty:
+            raise OutOfStock(f"{sku}: wanted {qty}, have {level}")
     for sku, qty in items.items():
         STOCK[sku] -= qty
         if STOCK[sku] <= CONFIG["inventory"]["low_stock_warning"]:
