@@ -7,7 +7,7 @@ currency = "USD"
 reserve_ttl_s = 300       # how long a stock reservation is held before it expires
 low_stock_warning = 3     # log a warning when a SKU drops to this many units or fewer
 
-[payment]
+[payments]
 gateway = "fakepay"
 timeout_s = 2.0           # seconds to wait for the payment gateway
 decline_rate = 0.1        # share of cards the fake gateway declines
