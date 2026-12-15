@@ -284,6 +284,37 @@ One container image serves both processes. The Helm chart in `deploy/helm/rca-ag
 the worker, and Postgres, Redis and Neo4j as StatefulSets. It sets up read-only RBAC in the namespace
 being investigated, NetworkPolicies with an egress allowlist, and liveness/readiness probes.
 
+```mermaid
+flowchart LR
+    users([Reviewers, Alertmanager,<br/>GitHub webhooks]) -- ":8000<br/>(apiIngressFrom)" --> apisvc
+
+    subgraph rca["namespace: rca (Helm release)"]
+        apisvc["Service: api"] --> api["Deployment: api<br/>uvicorn · /healthz /readyz<br/>init: alembic migrate"]
+        worker["Deployment: worker (1 replica)<br/>arq · liveness: rca.worker_alive<br/>init: alembic migrate"]
+        pvc[("PVC 10Gi<br/>repos, graphs, models")]
+        worker --- pvc
+        subgraph data["StatefulSets (only api + worker may connect)"]
+            pg[("Postgres + pgvector<br/>:5432 · 5Gi")]
+            redis[("Redis<br/>:6379 · 1Gi")]
+            neo[("Neo4j<br/>:7687 · 5Gi")]
+        end
+        api & worker --> pg & redis & neo
+        secrets["Secrets: existingSecret<br/>+ RELEASE-internal (generated)"] -.-> api & worker
+    end
+
+    subgraph watched["namespace: watch.namespace"]
+        role["Role (read-only): pods, events,<br/>configmaps, deployments, replicasets"]
+    end
+
+    worker -- "kube API<br/>(ServiceAccount)" --> role
+    worker -- "egress allowlist<br/>(networkPolicy.egress)" --> ext[(Loki · Prometheus · OTLP<br/>Claude API · GitHub · Slack)]
+    prom([Prometheus]) -- ":9101 metrics" --> worker
+```
+
+The API and worker can reach only DNS, the three bundled stores, the Kubernetes API and the
+addresses listed in `networkPolicy.egress`; the stores accept connections only from the API and
+worker and make none of their own.
+
 ```bash
 docker build -t registry.example.com/rca-agent:0.1.0 . && docker push registry.example.com/rca-agent:0.1.0
 helm upgrade --install rca-agent deploy/helm/rca-agent -n rca --create-namespace \
